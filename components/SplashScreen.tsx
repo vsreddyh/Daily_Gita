@@ -23,6 +23,7 @@ interface Props {
  * reveal the app. Tapping skips.
  */
 export default function SplashScreen({ onDone }: Props) {
+  const mountedAt = useRef(Date.now());
   const bgOpacity = useRef(new Animated.Value(0)).current;
   const titleOpacity = useRef(new Animated.Value(0)).current;
   const veilOpacity = useRef(new Animated.Value(0)).current;
@@ -69,7 +70,12 @@ export default function SplashScreen({ onDone }: Props) {
   }, [animDone, onDone]);
 
   useEffect(() => {
-    const t = setTimeout(() => finish(onDone), 8000);
+    console.log("[splash] mounted");
+    return () => console.log("[splash] unmounted after", Date.now() - mountedAt.current, "ms");
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => finish(onDone), 9000);
     return () => clearTimeout(t);
   }, [onDone]);
 

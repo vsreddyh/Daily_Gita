@@ -55,7 +55,6 @@ export default function RootLayout(): React.JSX.Element {
         <SafeAreaProvider>
           <LanguageProvider>
             <Drawer
-              initialRouteName="splash"
               screenOptions={{
                 headerShown: false,
                 drawerStyle: { backgroundColor: palette.bgDeep, width: 300 },

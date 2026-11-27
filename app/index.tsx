@@ -21,6 +21,7 @@ import {
 import { useLanguage } from "../components/LanguageContext";
 import { Eyebrow, IconButton, Ornament, Screen, TopBar } from "../components/ui";
 import { palette } from "../components/theme";
+import SplashScreen from "../components/SplashScreen";
 
 export default function Home(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
@@ -33,6 +34,7 @@ export default function Home(): React.JSX.Element {
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [splashDone, setSplashDone] = useState(false);
   const lastRecorded = useRef<number | null>(null);
   const initialized = useRef(false);
 
@@ -124,6 +126,10 @@ export default function Home(): React.JSX.Element {
     setQuery("");
     await showVerse(sno);
   };
+
+  if (!splashDone) {
+    return <SplashScreen onDone={() => setSplashDone(true)} />;
+  }
 
   return (
     <Screen>
