@@ -1,4 +1,4 @@
-import { React, useState } from "react";
+import { useState } from "react";
 import {
   ScrollView,
   Pressable,
@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
-import { NavigationProp } from "./../types/customTypes.ts";
+import { NavigationProp } from "../types/customTypes";
 import { Picker } from "@react-native-picker/picker";
 
 const { height } = Dimensions.get("window");

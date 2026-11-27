@@ -3,13 +3,14 @@ import {
   ScrollView,
   Pressable,
   Image,
+  ImageSourcePropType,
   View,
   Text,
   Dimensions,
 } from "react-native";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
-import { NavigationProp } from "./../types/customTypes.ts";
+import { NavigationProp } from "../types/customTypes";
 
 const { height } = Dimensions.get("window");
 

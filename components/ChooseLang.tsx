@@ -1,7 +1,6 @@
-import { React } from "react";
 import { Text, View, Dimensions } from "react-native";
 const { height } = Dimensions.get("window");
-export default function ChooseLang(): React.JSX.ELement {
+export default function ChooseLang(): React.JSX.Element {
   return (
     <View className="w-full h-full bg-[#001F3F] flex justify-center items-center">
       <Text className="color-white mb-[8%]" style={{ fontSize: height * 0.04 }}>

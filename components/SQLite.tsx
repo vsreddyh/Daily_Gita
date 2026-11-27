@@ -3,7 +3,7 @@ import { useSQLiteContext } from "expo-sqlite";
 export function useDB() {
   const db = useSQLiteContext();
 
-  const getVerse = async (chapter: integer, verse: integer) => {
+  const getVerse = async (_chapter?: number, _verse?: number) => {
     try {
       const result = await db.getFirstAsync("SELECT * FROM verses LIMIT 1");
       return result;

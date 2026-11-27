@@ -1,4 +1,3 @@
-import { React } from "react";
 import {
   ScrollView,
   View,
@@ -10,14 +9,14 @@ import {
 } from "react-native";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
-import { NavigationProp } from "./../types/customTypes.ts";
+import { NavigationProp } from "../types/customTypes";
 
 const { height } = Dimensions.get("window");
 
 export default function History(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
 
-  const openDrawer: null = () => {
+  const openDrawer = () => {
     navigation.dispatch(DrawerActions.openDrawer());
   };
 
@@ -39,7 +38,6 @@ export default function History(): React.JSX.Element {
               source={
                 require("./../assets/images/menu.png") as ImageSourcePropType
               }
-              onPress={openDrawer}
             />
           </Pressable>
           <Text
@@ -60,7 +58,6 @@ export default function History(): React.JSX.Element {
               source={
                 require("./../assets/images/delete.png") as ImageSourcePropType
               }
-              onPress={openDrawer}
             />
           </Pressable>
         </View>

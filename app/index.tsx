@@ -1,4 +1,4 @@
-import { React, useEffect } from "react";
+import { useEffect } from "react";
 import {
   ScrollView,
   TextInput,
@@ -11,15 +11,15 @@ import {
 } from "react-native";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
-import { NavigationProp } from "./../types/customTypes.ts";
-import { useDB } from "./../components/SQLite.tsx";
+import { NavigationProp } from "../types/customTypes";
+import { useDB } from "../components/SQLite";
 
-const { height, width } = Dimensions.get("window");
+const { height } = Dimensions.get("window");
 
 export default function Home(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
 
-  const openDrawer: null = () => {
+  const openDrawer = () => {
     navigation.dispatch(DrawerActions.openDrawer());
   };
   const { getVerse } = useDB();
@@ -47,7 +47,6 @@ export default function Home(): React.JSX.Element {
               source={
                 require("./../assets/images/menu.png") as ImageSourcePropType
               }
-              onPress={openDrawer}
             />
           </Pressable>
           <TextInput
@@ -74,7 +73,6 @@ export default function Home(): React.JSX.Element {
                 source={
                   require("./../assets/images/back.png") as ImageSourcePropType
                 }
-                onPress={openDrawer}
               />
             </Pressable>
             <View>
@@ -94,7 +92,6 @@ export default function Home(): React.JSX.Element {
                 source={
                   require("./../assets/images/forward.png") as ImageSourcePropType
                 }
-                onPress={openDrawer}
               />
             </Pressable>
           </View>
