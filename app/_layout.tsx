@@ -10,6 +10,7 @@ import { SQLiteProvider, useSQLiteContext } from "expo-sqlite";
 //import SplashScreen from "../components/SplashScreen";
 //import { useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { LanguageProvider } from "../components/LanguageContext";
 import {
   DrawerContentScrollView,
   DrawerItem,
@@ -25,6 +26,7 @@ export default function RootLayout(): React.JSX.Element {
       assetSource={{ assetId: require("./../assets/gita.db") }}
     >
       <GestureHandlerRootView>
+        <LanguageProvider>
         <StatusBar style="light" />
         <Drawer
           screenOptions={{
@@ -34,6 +36,7 @@ export default function RootLayout(): React.JSX.Element {
             <CustomDrawerContent {...props} />
           )}
         ></Drawer>
+        </LanguageProvider>
       </GestureHandlerRootView>
     </SQLiteProvider>
   );

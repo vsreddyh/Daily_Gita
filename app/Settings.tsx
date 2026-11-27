@@ -12,12 +12,14 @@ import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
 import { NavigationProp } from "../types/customTypes";
 import { Picker } from "@react-native-picker/picker";
+import { useLanguage } from "../components/LanguageContext";
+import type { Language } from "../components/SQLite";
 
 const { height } = Dimensions.get("window");
 
 export default function History(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
-  const [language, setLanguage] = useState<string>("en");
+  const { language, setLanguage } = useLanguage();
 
   const openDrawer = () => {
     navigation.dispatch(DrawerActions.openDrawer());
@@ -73,7 +75,7 @@ export default function History(): React.JSX.Element {
             }}
             dropdownIconColor="#B7BA00"
             selectedValue={language}
-            onValueChange={(val) => setLanguage(val)}
+            onValueChange={(val) => setLanguage(val as Language)}
           >
             <Picker.Item label="English" value="en" />
             <Picker.Item label="Hindi" value="hi" />
