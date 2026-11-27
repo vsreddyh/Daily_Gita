@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
+  StyleSheet,
+  Text,
   TextInput,
   View,
-  Text,
-  Image,
-  Pressable,
-  ImageSourcePropType,
-  Dimensions,
 } from "react-native";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import { NavigationProp } from "../types/customTypes";
 import {
   definitionFor,
@@ -20,8 +19,8 @@ import {
   type Verse,
 } from "../components/SQLite";
 import { useLanguage } from "../components/LanguageContext";
-
-const { height } = Dimensions.get("window");
+import { Eyebrow, IconButton, Ornament, Screen, TopBar } from "../components/ui";
+import { palette } from "../components/theme";
 
 export default function Home(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
@@ -60,11 +59,9 @@ export default function Home(): React.JSX.Element {
     [getVerseBySno, recordVisit],
   );
 
-  // Initial load: deep link from History, otherwise verse of the day.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setTotal(await getTotalCount());
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
       if (!Number.isInteger(ch) && !Number.isInteger(vs) && initialized.current) {
@@ -78,11 +75,12 @@ export default function Home(): React.JSX.Element {
             setError(`Verse ${ch}.${vs} not found.`);
           } else {
             await showVerse(sno);
-            return;
           }
+          return;
         }
       }
       if (!cancelled) {
+        setTotal(await getTotalCount());
         const today = await getVerseOfDay();
         if (!cancelled) {
           if (today) {
@@ -103,22 +101,13 @@ export default function Home(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.chapter, params.verse]);
 
-  const goPrev = () => {
+  const step = (dir: 1 | -1) => {
     if (!verse) return;
+    const link = dir === 1 ? verse.nextSno : verse.prevSno;
+    const fallback = verse.sno + dir;
     const target =
-      Number.isInteger(verse.prevSno) && verse.prevSno !== verse.sno
-        ? verse.prevSno
-        : verse.sno - 1;
+      Number.isInteger(link) && link !== verse.sno ? link : fallback;
     void showVerse(total > 0 ? (target + total) % total : target);
-  };
-
-  const goNext = () => {
-    if (!verse) return;
-    const target =
-      Number.isInteger(verse.nextSno) && verse.nextSno !== verse.sno
-        ? verse.nextSno
-        : verse.sno + 1;
-    void showVerse(total > 0 ? target % total : target);
   };
 
   const submitSearch = async () => {
@@ -136,144 +125,261 @@ export default function Home(): React.JSX.Element {
     await showVerse(sno);
   };
 
-  const dictEntries = verse ? Object.entries(verse.engDict) : [];
-
   return (
-    <ScrollView
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
-    >
-      <View className="w-full items-center min-h-full bg-[#001F3F] pt-14 pb-10">
-        <View className=" w-[90%] h-[5%] flex-row justify-between items-center">
-          <Pressable className="w-fit h-fit" onPress={openDrawer}>
-            <Image
-              style={{
-                width: height * 0.05,
-                height: height * 0.05,
-              }}
-              source={
-                require("./../assets/images/menu.png") as ImageSourcePropType
-              }
-            />
-          </Pressable>
-          <TextInput
-            className="bg-white w-[80%] h-[80%] rounded-3xl pl-4 pb-0 pt-0"
-            autoComplete="off"
-            autoCorrect={false}
-            placeholder="Enter Verse(eg:- 2.11)"
-            value={query}
-            onChangeText={(text) => {
-              setQuery(text);
-              if (error) setError(null);
-            }}
-            onSubmitEditing={submitSearch}
-            returnKeyType="search"
+    <Screen>
+      <TopBar
+        title="Daily Gita"
+        onMenu={openDrawer}
+        right={
+          <IconButton
+            name="search"
+            label="Focus search"
+            onPress={() => {}}
           />
-        </View>
+        }
+      />
 
-        {error ? (
-          <Text
-            className="color-[#ff7b7b] mt-2"
-            style={{ fontSize: height * 0.018 }}
-          >
-            {error}
-          </Text>
+      <View style={styles.searchWrap}>
+        <Ionicons
+          name="search-outline"
+          size={18}
+          color={palette.inkFaint}
+          style={styles.searchIcon}
+        />
+        <TextInput
+          style={styles.search}
+          autoComplete="off"
+          autoCorrect={false}
+          placeholder="Jump to verse · e.g. 2.11"
+          placeholderTextColor={palette.inkFaint}
+          value={query}
+          onChangeText={(text) => {
+            setQuery(text);
+            if (error) setError(null);
+          }}
+          onSubmitEditing={submitSearch}
+          returnKeyType="search"
+          keyboardType="numbers-and-punctuation"
+        />
+        {query.length > 0 ? (
+          <Pressable onPress={() => setQuery("")} hitSlop={10}>
+            <Ionicons name="close-circle" size={18} color={palette.inkFaint} />
+          </Pressable>
         ) : null}
+      </View>
 
-        {!verse ? (
-          <View className="flex-1 items-center justify-center py-20">
-            <ActivityIndicator size="large" color="#B7BA00" />
-          </View>
-        ) : (
-          <View className="w-[90%] flex items-center h-[100%]">
-            <Text
-              className="color-[#B7BA00] my-9 text-center"
-              style={{ fontSize: height * 0.042 }}
-            >
-              Chapter {verse.chapter} Verse {verse.verse}
+      {error ? (
+        <View style={styles.error}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={16}
+            color={palette.danger}
+          />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
+      {!verse ? (
+        <View style={styles.loading}>
+          <ActivityIndicator size="large" color={palette.gold} />
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.body}
+          showsVerticalScrollIndicator={false}
+        >
+          <Eyebrow>
+            Chapter {verse.chapter} · Verse {verse.verse}
+          </Eyebrow>
+          <Text style={styles.heading}>
+            {language === "en"
+              ? "The Song Divine"
+              : language === "hi"
+                ? "दिव्य गीत"
+                : "దివ్య గీతం"}
+          </Text>
+
+          <View style={styles.card}>
+            <Text style={styles.cardLabel}>
+              {language === "en"
+                ? "Sanskrit"
+                : language === "hi"
+                  ? "श्लोक"
+                  : "శ్లోకం"}
             </Text>
-            <View className="flex-row w-[95%] mb-9 items-center justify-between">
-              <Pressable className="h-fit w-fit p-2" onPress={goPrev}>
-                <Image
-                  style={{
-                    width: height * 0.03,
-                    height: height * 0.03,
-                  }}
-                  source={
-                    require("./../assets/images/back.png") as ImageSourcePropType
-                  }
-                />
-              </Pressable>
-              <Text
-                className="color-[#B7BA00]"
-                style={{ fontSize: height * 0.02 }}
-              >
-                {language === "en"
-                  ? "Sanskrit Verse"
-                  : language === "hi"
-                    ? "श्लोक"
-                    : "శ్లోకం"}
-              </Text>
-              <Pressable className="h-fit w-fit p-2" onPress={goNext}>
-                <Image
-                  style={{
-                    width: height * 0.03,
-                    height: height * 0.03,
-                  }}
-                  source={
-                    require("./../assets/images/forward.png") as ImageSourcePropType
-                  }
-                />
-              </Pressable>
-            </View>
-            <Text
-              className="color-white mb-9 text-center leading-8"
-              style={{ fontSize: height * 0.02 }}
-            >
-              {shlokaFor(verse, language)}
-            </Text>
-            {language === "en" ? (
-              <Text
-                className="color-white mb-9 text-center leading-8"
-                style={{ fontSize: height * 0.02 }}
-              >
-                {verse.engShloka}
-              </Text>
+            <Text style={styles.shloka}>{shlokaFor(verse, language)}</Text>
+            {language === "en" && verse.engShloka ? (
+              <>
+                <Ornament />
+                <Text style={styles.translit}>{verse.engShloka}</Text>
+              </>
             ) : null}
-            <Text
-              className="color-white mb-9 text-center leading-8"
-              style={{ fontSize: height * 0.02 }}
-            >
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardLabel}>
+              {language === "en"
+                ? "Translation"
+                : language === "hi"
+                  ? "अनुवाद"
+                  : "అనువాదం"}
+            </Text>
+            <Text style={styles.translation}>
               {definitionFor(verse, language)}
             </Text>
-            <Text
-              className="color-[#B7BA00] mb-5"
-              style={{ fontSize: height * 0.03 }}
-            >
-              Word to word meaning
-            </Text>
-            <View className="w-full">
-              {dictEntries.length === 0 ? (
-                <Text
-                  className="color-white mb-9 text-center"
-                  style={{ fontSize: height * 0.02 }}
-                >
-                  —
-                </Text>
-              ) : (
-                dictEntries.map(([word, meaning]) => (
-                  <Text
-                    key={word}
-                    className="color-white mb-3 text-center leading-7"
-                    style={{ fontSize: height * 0.02 }}
-                  >
-                    {word} — {meaning}
-                  </Text>
-                ))
-              )}
-            </View>
           </View>
-        )}
-      </View>
-    </ScrollView>
+
+          {Object.entries(verse.engDict).length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.cardLabel}>Word Meanings</Text>
+              {Object.entries(verse.engDict).map(([word, meaning], i, arr) => (
+                <View
+                  key={word}
+                  style={[
+                    styles.dictRow,
+                    i === arr.length - 1 && styles.dictRowLast,
+                  ]}
+                >
+                  <Text style={styles.dictWord}>{word}</Text>
+                  <Text style={styles.dictMeaning}>{meaning}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          <View style={styles.navRow}>
+            <Pressable
+              style={styles.navBtn}
+              onPress={() => step(-1)}
+              accessibilityLabel="Previous verse"
+            >
+              <Ionicons name="chevron-back" size={22} color={palette.gold} />
+              <Text style={styles.navText}>Prev</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.navBtn, styles.navBtnPrimary]}
+              onPress={() => step(1)}
+              accessibilityLabel="Next verse"
+            >
+              <Text style={[styles.navText, styles.navTextPrimary]}>Next</Text>
+              <Ionicons
+                name="chevron-forward"
+                size={22}
+                color={palette.bgDeep}
+              />
+            </Pressable>
+          </View>
+        </ScrollView>
+      )}
+    </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  searchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: palette.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(183, 186, 0, 0.25)",
+    marginHorizontal: 20,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    height: 52,
+    gap: 8,
+  },
+  searchIcon: { opacity: 0.8 },
+  search: { flex: 1, color: palette.ink, fontSize: 16, height: "100%" },
+  error: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 20,
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: "rgba(228, 105, 94, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(228, 105, 94, 0.4)",
+  },
+  errorText: { color: "#F0938A", fontSize: 14, flex: 1 },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+  body: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 },
+  heading: {
+    fontFamily: "Marcellus",
+    color: palette.ink,
+    fontSize: 30,
+    textAlign: "center",
+    marginTop: 8,
+    marginBottom: 18,
+  },
+  card: {
+    backgroundColor: palette.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(183, 186, 0, 0.18)",
+    padding: 22,
+    marginBottom: 16,
+  },
+  cardLabel: {
+    color: palette.gold,
+    fontSize: 11,
+    letterSpacing: 2.5,
+    textTransform: "uppercase",
+    marginBottom: 12,
+  },
+  shloka: {
+    fontFamily: "TiroDevanagariSanskrit",
+    color: palette.ink,
+    fontSize: 22,
+    lineHeight: 36,
+    textAlign: "center",
+  },
+  translit: {
+    fontFamily: "TiroDevanagariSanskrit",
+    color: palette.inkDim,
+    fontSize: 17,
+    lineHeight: 29,
+    textAlign: "center",
+    fontStyle: "italic",
+  },
+  translation: {
+    fontFamily: "TiroDevanagariSanskrit",
+    color: palette.ink,
+    fontSize: 17.5,
+    lineHeight: 29,
+  },
+  dictRow: {
+    flexDirection: "row",
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(185, 196, 214, 0.12)",
+  },
+  dictRowLast: { borderBottomWidth: 0 },
+  dictWord: {
+    flex: 1,
+    fontFamily: "TiroDevanagariSanskrit",
+    color: palette.goldBright,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  dictMeaning: { flex: 1.4, color: palette.inkDim, fontSize: 15, lineHeight: 24 },
+  navRow: { flexDirection: "row", gap: 12, marginTop: 4 },
+  navBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    height: 54,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(183, 186, 0, 0.4)",
+    backgroundColor: "transparent",
+  },
+  navBtnPrimary: { backgroundColor: palette.gold, borderColor: palette.gold },
+  navText: { color: palette.gold, fontSize: 16, fontWeight: "600" },
+  navTextPrimary: { color: palette.bgDeep },
+});

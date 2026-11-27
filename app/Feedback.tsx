@@ -1,36 +1,62 @@
-import { ScrollView, Pressable, Image, ImageSourcePropType, View, Text, Dimensions } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import { NavigationProp } from "../types/customTypes";
-
-const { height } = Dimensions.get("window");
+import { Screen, TopBar } from "../components/ui";
+import { palette } from "../components/theme";
 
 export default function Feedback(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
 
-  const openDrawer = () => {
-    navigation.dispatch(DrawerActions.openDrawer());
-  };
-
   return (
-    <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
-      <View className="w-full items-center h-full bg-[#001F3F] pt-14">
-        <View className="w-[90%] h-[5%] flex-row justify-between items-center mb-8">
-          <Pressable className="w-fit h-full flex justify-center items-center" onPress={openDrawer}>
-            <Image
-              style={{ width: height * 0.05, height: height * 0.05 }}
-              source={require("./../assets/images/menu.png") as ImageSourcePropType}
-            />
-          </Pressable>
-          <Text className="color-[#B7BA00] h-fit" style={{ fontSize: height * 0.04 }}>
-            Feedback
-          </Text>
-          <View style={{ width: height * 0.05, height: height * 0.05 }} />
+    <Screen>
+      <TopBar
+        title="Feedback & Support"
+        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
+      />
+      <View style={styles.body}>
+        <View style={styles.badge}>
+          <Ionicons name="chatbubble-ellipses-outline" size={40} color={palette.gold} />
         </View>
-        <Text className="color-[#B7BA00]" style={{ fontSize: height * 0.02 }}>
-          Support & feedback coming soon.
+        <Text style={styles.title}>We’d love to hear from you</Text>
+        <Text style={styles.text}>
+          Found a mistake in a verse, have an idea for the app, or just want to
+          say hello? In-app support is on its way.
+        </Text>
+        <Text style={styles.text}>
+          Until then, you can reach us through the store listing for this app.
         </Text>
       </View>
-    </ScrollView>
+    </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  body: { flex: 1, alignItems: "center", justifyContent: "center", padding: 36 },
+  badge: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: palette.goldSoft,
+    borderWidth: 1,
+    borderColor: "rgba(183, 186, 0, 0.4)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 20,
+  },
+  title: {
+    fontFamily: "Marcellus",
+    color: palette.ink,
+    fontSize: 26,
+    textAlign: "center",
+    marginBottom: 12,
+  },
+  text: {
+    color: palette.inkDim,
+    fontSize: 15.5,
+    lineHeight: 24,
+    textAlign: "center",
+    marginBottom: 10,
+  },
+});

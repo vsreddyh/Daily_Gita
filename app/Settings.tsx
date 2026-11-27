@@ -1,88 +1,121 @@
-import { useState } from "react";
 import {
-  ScrollView,
   Pressable,
-  Image,
-  View,
+  ScrollView,
+  StyleSheet,
   Text,
-  Dimensions,
-  ImageSourcePropType,
+  View,
 } from "react-native";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import { NavigationProp } from "../types/customTypes";
-import { Picker } from "@react-native-picker/picker";
 import { useLanguage } from "../components/LanguageContext";
 import type { Language } from "../components/SQLite";
+import { Screen, TopBar } from "../components/ui";
+import { palette } from "../components/theme";
 
-const { height } = Dimensions.get("window");
+const OPTIONS: { value: Language; label: string; native: string }[] = [
+  { value: "en", label: "English", native: "Bhagavad Gita" },
+  { value: "hi", label: "Hindi", native: "भागवद् गीता" },
+  { value: "te", label: "Telugu", native: "భగవద్గీత" },
+];
 
-export default function History(): React.JSX.Element {
+export default function Settings(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
   const { language, setLanguage } = useLanguage();
 
-  const openDrawer = () => {
-    navigation.dispatch(DrawerActions.openDrawer());
-  };
-
   return (
-    <ScrollView
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
-    >
-      <View className="w-full items-center h-full bg-[#001F3F] pt-14">
-        <View className=" w-[90%] h-[5%] flex-row justify-between items-center mb-8">
-          <Pressable
-            className="w-fit h-full flex justify-center items-center "
-            onPress={openDrawer}
-          >
-            <Image
-              style={{ width: height * 0.05, height: height * 0.05 }}
-              source={
-                require("./../assets/images/menu.png") as ImageSourcePropType
-              }
-            />
-          </Pressable>
+    <Screen>
+      <TopBar
+        title="Settings"
+        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
+      />
+      <ScrollView
+        contentContainerStyle={styles.body}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.section}>Language</Text>
+        <Text style={styles.sectionHint}>
+          Shloka and translation follow this choice.
+        </Text>
+        {OPTIONS.map((opt) => {
+          const selected = language === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              onPress={() => setLanguage(opt.value)}
+              style={[styles.card, selected && styles.cardSelected]}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+            >
+              <View style={styles.cardText}>
+                <Text style={styles.native}>{opt.native}</Text>
+                <Text style={styles.label}>{opt.label}</Text>
+              </View>
+              <View
+                style={[styles.radio, selected && styles.radioSelected]}
+              >
+                {selected ? (
+                  <Ionicons name="checkmark" size={16} color={palette.bgDeep} />
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
 
-          <Text
-            className="color-[#B7BA00] h-fit"
-            style={{ fontSize: height * 0.04 }}
-          >
-            Settings
-          </Text>
-
-          <View
-            className="w-fit h-full flex justify-center items-center "
-            style={{ width: height * 0.05, height: height * 0.05 }}
-          />
+        <Text style={[styles.section, styles.aboutTitle]}>About</Text>
+        <View style={styles.card}>
+          <View style={styles.cardText}>
+            <Text style={styles.native}>Daily Gita</Text>
+            <Text style={styles.label}>Version 1.0.0 · offline first</Text>
+          </View>
         </View>
-
-        <View
-          className="w-[90%]"
-          style={{ flexDirection: "row", alignItems: "center" }}
-        >
-          <Text
-            className="flex-1 color-[#B7BA00]"
-            style={{ fontSize: height * 0.02 }}
-          >
-            Language
-          </Text>
-          <Picker
-            style={{
-              flex: 1,
-              color: "#B7BA00",
-              backgroundColor: "#001F3F",
-              fontSize: height * 0.02,
-            }}
-            dropdownIconColor="#B7BA00"
-            selectedValue={language}
-            onValueChange={(val) => setLanguage(val as Language)}
-          >
-            <Picker.Item label="English" value="en" />
-            <Picker.Item label="Hindi" value="hi" />
-            <Picker.Item label="Telugu" value="te" />
-          </Picker>
-        </View>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  body: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
+  section: {
+    fontFamily: "Marcellus",
+    color: palette.gold,
+    fontSize: 19,
+    marginBottom: 4,
+    marginLeft: 4,
+  },
+  aboutTitle: { marginTop: 26 },
+  sectionHint: { color: palette.inkFaint, fontSize: 13.5, marginBottom: 14, marginLeft: 4 },
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: palette.card,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: "rgba(183, 186, 0, 0.18)",
+    padding: 18,
+    marginBottom: 12,
+    gap: 12,
+  },
+  cardSelected: {
+    borderColor: palette.gold,
+    backgroundColor: palette.cardSoft,
+  },
+  cardText: { flex: 1 },
+  native: {
+    fontFamily: "TiroDevanagariSanskrit",
+    color: palette.ink,
+    fontSize: 20,
+  },
+  label: { color: palette.inkDim, fontSize: 14, marginTop: 2 },
+  radio: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1.5,
+    borderColor: palette.inkFaint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioSelected: { backgroundColor: palette.gold, borderColor: palette.gold },
+});
