@@ -38,8 +38,9 @@ jobs:
       # `tools` package and fails, so it is deliberately not used.)
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+          export SDMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDMGR" --licenses > /dev/null
+          "$SDMGR" "platforms;android-37" "build-tools;37.0.0" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
 
