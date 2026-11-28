@@ -45,7 +45,7 @@ export default function Feedback(): React.JSX.Element {
           say hello? In-app support is on its way.
         </Text>
         <Text
-          className="text-center"
+          className="mb-2.5 text-center"
           style={{ color: palette.inkDim, fontSize: 15.5, lineHeight: 24 }}
         >
           Until then, you can reach us through the store listing for this app.
