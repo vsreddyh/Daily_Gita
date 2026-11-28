@@ -164,7 +164,7 @@ function CustomDrawerContent(
       >
         {icon}
         <Text
-          className="ml-[-8px] flex-1"
+          className="flex-1"
           style={{
             color: focused ? palette.goldBright : palette.inkDim,
             fontSize: 16,
