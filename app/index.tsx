@@ -30,7 +30,7 @@ import SplashScreen from "../components/SplashScreen";
 export default function Home(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
   const params = useLocalSearchParams<{ chapter?: string; verse?: string }>();
-  const { getVerseBySno, getSno, searchVerses, getAdjacentSno, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
+  const { getVerse, searchVerses, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
     useDB();
   const { language } = useLanguage();
 
@@ -42,7 +42,7 @@ export default function Home(): React.JSX.Element {
   const [hasMore, setHasMore] = useState(false);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
-  const lastRecorded = useRef<number | null>(null);
+  const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
@@ -57,22 +57,23 @@ export default function Home(): React.JSX.Element {
   };
 
   const showVerse = useCallback(
-    async (sno: number, record = true) => {
-      const v = await getVerseBySno(sno);
+    async (chapter: number, verseNum: number, record = true) => {
+      const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
         return;
       }
       setError(null);
       setVerse(v);
-      if (record && lastRecorded.current !== v.sno) {
-        lastRecorded.current = v.sno;
+      const key = `${v.chapter}.${v.verse}`;
+      if (record && lastRecorded.current !== key) {
+        lastRecorded.current = key;
         await recordVisit(v.chapter, v.verse);
       } else if (lastRecorded.current === null) {
-        lastRecorded.current = v.sno;
+        lastRecorded.current = key;
       }
     },
-    [getVerseBySno, recordVisit],
+    [getVerse, recordVisit],
   );
 
   useEffect(() => {
@@ -85,16 +86,11 @@ export default function Home(): React.JSX.Element {
         return;
       }
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
-        initialized.current = true;
-        const sno = await getSno(ch, vs);
         if (!cancelled) {
-          if (sno === null) {
-            setError(`Verse ${ch}.${vs} not found.`);
-          } else {
-            await showVerse(sno);
-          }
-          return;
+          initialized.current = true;
+          await showVerse(ch, vs);
         }
+        return;
       }
       if (!cancelled) {
         const today = await getVerseOfDay();
@@ -103,7 +99,7 @@ export default function Home(): React.JSX.Element {
             initialized.current = true;
             setError(null);
             setVerse(today);
-            lastRecorded.current = today.sno;
+            lastRecorded.current = `${today.chapter}.${today.verse}`;
             await recordVisit(today.chapter, today.verse);
           } else {
             setError("Could not load verses from the database.");
@@ -120,12 +116,12 @@ export default function Home(): React.JSX.Element {
   const step = (dir: 1 | -1) => {
     if (!verse) return;
     void (async () => {
-      const target = await getAdjacentSno(verse.sno, dir);
-      if (target === null) {
+      const adj = await getAdjacentVerse(verse.chapter, verse.verse, dir);
+      if (adj === null) {
         setError("Verse not found.");
         return;
       }
-      await showVerse(target);
+      await showVerse(adj.chapter, adj.verse);
     })();
   };
 
@@ -135,13 +131,8 @@ export default function Home(): React.JSX.Element {
       setError("Enter a verse like 2.11");
       return;
     }
-    const sno = await getSno(Number(match[1]), Number(match[2]));
-    if (sno === null) {
-      setError(`Verse ${match[1]}.${match[2]} not found.`);
-      return;
-    }
     setQuery("");
-    await showVerse(sno);
+    await showVerse(Number(match[1]), Number(match[2]));
   };
 
   useEffect(() => {
@@ -167,10 +158,7 @@ export default function Home(): React.JSX.Element {
     setSuggestions([]);
     setHasMore(false);
     inputRef.current?.blur();
-    const sno = await getSno(s.chapter, s.verse);
-    if (sno !== null) {
-      await showVerse(sno);
-    }
+    await showVerse(s.chapter, s.verse);
   };
 
   if (!splashDone) {

@@ -10,7 +10,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "check": "tsc --noEmit && expo lint",
-    "doctor": "expo-doctor"
+    "doctor": "npx -y expo-doctor"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

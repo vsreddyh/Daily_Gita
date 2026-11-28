@@ -3,7 +3,6 @@ import { useSQLiteContext } from "expo-sqlite";
 export type Language = "en" | "hi" | "te";
 
 export interface Verse {
-  sno: number;
   chapter: number;
   verse: number;
   label: string;
@@ -15,8 +14,6 @@ export interface Verse {
   hindiShloka: string;
   teluguDef: string;
   teluguShloka: string;
-  nextSno: number;
-  prevSno: number;
 }
 
 export interface VerseRef {
@@ -60,7 +57,6 @@ function toVerse(row: VerseRow): Verse {
     engDict = {};
   }
   return {
-    sno: Number(row.sno),
     chapter: Number(row.chapter),
     verse: Number(row.verse),
     label: row.chapter_verse,
@@ -72,8 +68,6 @@ function toVerse(row: VerseRow): Verse {
     hindiShloka: row.hindi_shloka ?? "",
     teluguDef: row.telugu_def ?? "",
     teluguShloka: row.telugu_shloka ?? "",
-    nextSno: Number(row.next),
-    prevSno: Number(row.prev),
   };
 }
 
@@ -107,31 +101,22 @@ export function useDB() {
     );
   };
 
-  const getVerseBySno = async (sno: number): Promise<Verse | null> => {
+  /**
+   * Primary verse lookup, keyed by (chapter, verse). `sno` is NOT unique in
+   * the bundled DB (701 rows, 640 distinct sno), so never use it as identity.
+   */
+  const getVerse = async (
+    chapter: number,
+    verse: number,
+  ): Promise<Verse | null> => {
     try {
       const row = await db.getFirstAsync<VerseRow>(
-        "SELECT * FROM verses WHERE CAST(sno AS INTEGER) = ?;",
-        [sno],
+        "SELECT * FROM verses WHERE CAST(chapter AS INTEGER) = ? AND CAST(verse AS INTEGER) = ?;",
+        [chapter, verse],
       );
       return row ? toVerse(row) : null;
     } catch (error) {
-      console.error("Error fetching verse by sno:", error);
-      return null;
-    }
-  };
-
-  const getSno = async (
-    chapter: number,
-    verse: number,
-  ): Promise<number | null> => {
-    try {
-      const row = await db.getFirstAsync<{ sno: string }>(
-        "SELECT sno FROM verses WHERE CAST(chapter AS INTEGER) = ? AND CAST(verse AS INTEGER) = ?;",
-        [chapter, verse],
-      );
-      return row ? Number(row.sno) : null;
-    } catch (error) {
-      console.error("Error resolving chapter/verse:", error);
+      console.error("Error fetching verse:", error);
       return null;
     }
   };
@@ -173,23 +158,10 @@ export function useDB() {
     }
   };
 
-  const getTotalCount = async (): Promise<number> => {    try {
-      const row = await db.getFirstAsync<{ n: number }>(
-        "SELECT COUNT(*) AS n FROM verses;",
-      );
-      return row?.n ?? 0;
-    } catch (error) {
-      console.error("Error counting verses:", error);
-      return 0;
-    }
-  };
-
-  /** Deterministic verse for a given calendar date. */
+  /** Deterministic verse for a given calendar date, over all 701 rows. */
   const getVerseForDate = async (date: Date): Promise<Verse | null> => {
-    const total = await getTotalCount();
-    if (total <= 0) return null;
-    const rows = await db.getAllAsync<{ sno: string }>(
-      "SELECT sno FROM verses ORDER BY CAST(sno AS INTEGER);",
+    const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+      "SELECT chapter, verse FROM verses ORDER BY rowid;",
     );
     if (rows.length === 0) return null;
     const start = new Date(date.getFullYear(), 0, 0);
@@ -198,38 +170,35 @@ export function useDB() {
     );
     const idx =
       ((dayOfYear % rows.length) + rows.length) % rows.length;
-    return getVerseBySno(Number(rows[idx].sno));
+    const pick = rows[idx];
+    return getVerse(Number(pick.chapter), Number(pick.verse));
   };
 
   /** Deterministic verse of the day: day-of-year mapped onto the verse list. */
   const getVerseOfDay = async (): Promise<Verse | null> =>
     getVerseForDate(new Date());
 
-  /**
-   * Neighbour verse with wrap-around over the real sno list. `next`/`prev`
-   * columns already wrap, but fall back to positional wrap (over distinct
-   * sno, not COUNT(*), which counts duplicate rows) if a link is missing.
-   */
-  const getAdjacentSno = async (
-    sno: number,
+  /** Neighbour verse with wrap-around over rowid order, so every one of the
+   * 701 rows (including sno-shadowed verses) is reachable. */
+  const getAdjacentVerse = async (
+    chapter: number,
+    verse: number,
     dir: 1 | -1,
-  ): Promise<number | null> => {
-    const v = await getVerseBySno(sno);
-    if (!v) return null;
-    const link = dir === 1 ? v.nextSno : v.prevSno;
-    if (Number.isInteger(link) && link !== sno) {
-      const lv = await getVerseBySno(link);
-      if (lv) return link;
+  ): Promise<Verse | null> => {
+    try {
+      const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+        "SELECT chapter, verse FROM verses ORDER BY rowid;",
+      );
+      const i = rows.findIndex(
+        (r) => Number(r.chapter) === chapter && Number(r.verse) === verse,
+      );
+      if (i === -1 || rows.length === 0) return null;
+      const n = rows[(i + dir + rows.length) % rows.length];
+      return getVerse(Number(n.chapter), Number(n.verse));
+    } catch (error) {
+      console.error("Error stepping to adjacent verse:", error);
+      return null;
     }
-    const rows = await db.getAllAsync<{ sno: string }>(
-      "SELECT sno FROM verses ORDER BY CAST(sno AS INTEGER);",
-    );
-    const snos = [...new Set(rows.map((r) => Number(r.sno)))].sort(
-      (a, b) => a - b,
-    );
-    const i = snos.indexOf(sno);
-    if (i === -1 || snos.length === 0) return null;
-    return snos[(i + dir + snos.length) % snos.length];
   };
 
   const recordVisit = async (chapter: number, verse: number) => {
@@ -311,17 +280,15 @@ export function useDB() {
   };
 
   return {
-    getVerseBySno,
-    getSno,
+    getVerse,
     searchVerses,
-    getTotalCount,
     getVerseOfDay,
     getVerseForDate,
+    getAdjacentVerse,
     recordVisit,
     getHistory,
     clearHistory,
     getSetting,
     setSetting,
-    getAdjacentSno,
   };
 }
