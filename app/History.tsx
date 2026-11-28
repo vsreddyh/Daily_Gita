@@ -109,7 +109,7 @@ export default function History(): React.JSX.Element {
                 {date}
               </Text>
               <Card
-                className="overflow-hidden rounded-[18px] border p-0"
+                className="gap-0 overflow-hidden rounded-[18px] border p-0"
                 style={{
                   backgroundColor: palette.card,
                   borderColor: "rgba(183, 186, 0, 0.18)",

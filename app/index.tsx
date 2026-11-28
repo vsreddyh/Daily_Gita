@@ -349,7 +349,7 @@ export default function Home(): React.JSX.Element {
           </Heading>
 
           <Card
-            className="mb-4 rounded-[20px] border p-[22px]"
+            className="mb-4 gap-0 rounded-[20px] border p-[22px]"
             style={{
               backgroundColor: palette.card,
               borderColor: "rgba(183, 186, 0, 0.18)",
@@ -395,7 +395,7 @@ export default function Home(): React.JSX.Element {
           </Card>
 
           <Card
-            className="mb-4 rounded-[20px] border p-[22px]"
+            className="mb-4 gap-0 rounded-[20px] border p-[22px]"
             style={{
               backgroundColor: palette.card,
               borderColor: "rgba(183, 186, 0, 0.18)",
@@ -425,7 +425,7 @@ export default function Home(): React.JSX.Element {
 
           {Object.entries(verse.engDict).length > 0 ? (
             <Card
-              className="mb-4 rounded-[20px] border p-[22px]"
+              className="mb-4 gap-0 rounded-[20px] border p-[22px]"
               style={{
                 backgroundColor: palette.card,
                 borderColor: "rgba(183, 186, 0, 0.18)",
