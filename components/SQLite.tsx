@@ -136,10 +136,15 @@ export function useDB() {
 
       let rows: { chapter: string; verse: string }[];
       if (q.includes(".")) {
+        // Numeric match on chapter + verse prefix. The chapter_verse label
+        // column is unreliable (ranges like '1.4-6', truncations like '1.1'
+        // for verse 10), so it must not be used for filtering.
+        const [chPart, vsPart] = q.split(".");
         rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-          `SELECT chapter, verse FROM verses WHERE chapter_verse LIKE ? ESCAPE '\\'
+          `SELECT chapter, verse FROM verses
+           WHERE CAST(chapter AS INTEGER) = ? AND verse LIKE ?
            ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
-          [q.replace(/%/g, "") + "%", limit + 1],
+          [Number(chPart), `${vsPart}%`, limit + 1],
         );
       } else {
         rows = await db.getAllAsync<{ chapter: string; verse: string }>(
