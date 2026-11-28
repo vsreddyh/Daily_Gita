@@ -1,0 +1,66 @@
+package com.vsreddyh.Daily_Gita
+
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.os.Build
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.ReactPackage
+import com.facebook.react.uimanager.ViewManager
+
+class WidgetModule(reactContext: ReactApplicationContext) :
+  ReactContextBaseJavaModule(reactContext) {
+
+  override fun getName(): String = "DailyGitaWidget"
+
+  @ReactMethod
+  fun updateWidget(shloka: String, reference: String, promise: Promise) {
+    try {
+      GitaWidgetProvider.saveVerse(reactApplicationContext, shloka, reference)
+      GitaWidgetProvider.updateAllWidgets(reactApplicationContext)
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("WIDGET_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun requestPin(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        promise.resolve(false)
+        return
+      }
+      val manager = reactApplicationContext.getSystemService(
+        AppWidgetManager::class.java
+      ) ?: run {
+        promise.resolve(false)
+        return
+      }
+      if (!manager.isRequestPinAppWidgetSupported) {
+        promise.resolve(false)
+        return
+      }
+      val provider = ComponentName(
+        reactApplicationContext, GitaWidgetProvider::class.java
+      )
+      manager.requestPinAppWidget(provider, null, null)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.reject("WIDGET_PIN_ERROR", e.message, e)
+    }
+  }
+}
+
+class WidgetPackage : ReactPackage {
+  override fun createNativeModules(
+    reactContext: ReactApplicationContext
+  ): List<NativeModule> = listOf(WidgetModule(reactContext))
+
+  override fun createViewManagers(
+    reactContext: ReactApplicationContext
+  ): List<ViewManager<*, *>> = emptyList()
+}

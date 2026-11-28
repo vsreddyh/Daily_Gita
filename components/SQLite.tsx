@@ -184,21 +184,26 @@ export function useDB() {
     }
   };
 
-  /** Deterministic verse of the day: day-of-year mapped onto the verse list. */
-  const getVerseOfDay = async (): Promise<Verse | null> => {
+  /** Deterministic verse for a given calendar date. */
+  const getVerseForDate = async (date: Date): Promise<Verse | null> => {
     const total = await getTotalCount();
     if (total <= 0) return null;
-    const now = new Date();
-    const start = new Date(now.getFullYear(), 0, 0);
-    const dayOfYear = Math.floor(
-      (now.getTime() - start.getTime()) / 86_400_000,
-    );
     const rows = await db.getAllAsync<{ sno: string }>(
       "SELECT sno FROM verses ORDER BY CAST(sno AS INTEGER);",
     );
-    const sno = Number(rows[dayOfYear % rows.length].sno);
-    return getVerseBySno(sno);
+    if (rows.length === 0) return null;
+    const start = new Date(date.getFullYear(), 0, 0);
+    const dayOfYear = Math.floor(
+      (date.getTime() - start.getTime()) / 86_400_000,
+    );
+    const idx =
+      ((dayOfYear % rows.length) + rows.length) % rows.length;
+    return getVerseBySno(Number(rows[idx].sno));
   };
+
+  /** Deterministic verse of the day: day-of-year mapped onto the verse list. */
+  const getVerseOfDay = async (): Promise<Verse | null> =>
+    getVerseForDate(new Date());
 
   const recordVisit = async (chapter: number, verse: number) => {
     try {
@@ -284,6 +289,7 @@ export function useDB() {
     searchVerses,
     getTotalCount,
     getVerseOfDay,
+    getVerseForDate,
     recordVisit,
     getHistory,
     clearHistory,

@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { useDB, type Language } from "./SQLite";
+import { resyncNotifications } from "./notifications";
+import { pushVerseToWidget } from "./widget";
 
 interface LanguageContextValue {
   language: Language;
@@ -24,7 +26,7 @@ function isLanguage(value: string | null): value is Language {
 }
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const { getSetting, setSetting } = useDB();
+  const { getSetting, setSetting, getVerseForDate } = useDB();
   const [language, setLanguageState] = useState<Language>("en");
 
   useEffect(() => {
@@ -43,9 +45,20 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback(
     (lang: Language) => {
       setLanguageState(lang);
-      void setSetting("language", lang);
+      void (async () => {
+        await setSetting("language", lang);
+        // Notification bodies are rendered in the saved language, so rebuild
+        // the schedule whenever the user switches.
+        await resyncNotifications({ getSetting, setSetting, getVerseForDate });
+        // Widget caches its text — push today's verse immediately so it
+        // switches scripts at once instead of waiting for next refresh.
+        const today = await getVerseForDate(new Date());
+        if (today) {
+          await pushVerseToWidget(today, lang);
+        }
+      })();
     },
-    [setSetting],
+    [getSetting, setSetting, getVerseForDate],
   );
 
   const value = useMemo(() => ({ language, setLanguage }), [language, setLanguage]);

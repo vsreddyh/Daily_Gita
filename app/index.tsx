@@ -19,6 +19,8 @@ import {
   type Verse,
   type VerseRef,
 } from "../components/SQLite";
+import { resyncNotifications } from "../components/notifications";
+import { pushVerseToWidget } from "../components/widget";
 import { useLanguage } from "../components/LanguageContext";
 import { Eyebrow, IconButton, Ornament, Screen, TopBar } from "../components/ui";
 import { palette } from "../components/theme";
@@ -27,7 +29,7 @@ import SplashScreen from "../components/SplashScreen";
 export default function Home(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
   const params = useLocalSearchParams<{ chapter?: string; verse?: string }>();
-  const { getVerseBySno, getSno, searchVerses, getVerseOfDay, getTotalCount, recordVisit } =
+  const { getVerseBySno, getSno, searchVerses, getTotalCount, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
     useDB();
   const { language } = useLanguage();
 
@@ -42,6 +44,13 @@ export default function Home(): React.JSX.Element {
   const inputRef = useRef<TextInput>(null);
   const lastRecorded = useRef<number | null>(null);
   const initialized = useRef(false);
+
+  // Keep the home-screen widget in sync with whatever verse is on screen.
+  useEffect(() => {
+    if (verse) {
+      void pushVerseToWidget(verse, language);
+    }
+  }, [verse, language]);
 
   const openDrawer = () => {
     navigation.dispatch(DrawerActions.openDrawer());
@@ -69,6 +78,7 @@ export default function Home(): React.JSX.Element {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      void resyncNotifications({ getSetting, setSetting, getVerseForDate });
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
       if (!Number.isInteger(ch) && !Number.isInteger(vs) && initialized.current) {

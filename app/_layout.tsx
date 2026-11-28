@@ -4,6 +4,8 @@ import "./../assets/global.css";
 import { StyleSheet, Text, View } from "react-native";
 import * as Font from "expo-font";
 import * as ExpoSplashScreen from "expo-splash-screen";
+import * as Notifications from "expo-notifications";
+import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Octicons from "@expo/vector-icons/Octicons";
 import Entypo from "@expo/vector-icons/Entypo";
@@ -23,6 +25,52 @@ import { palette } from "../components/theme";
 ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout(): React.JSX.Element {
+  const router = useRouter();
+
+  const openFromNotification = (data: unknown) => {
+    if (typeof data !== "object" || data === null) return;
+    const record = data as Record<string, unknown>;
+    const ch = Number(record.chapter);
+    const vs = Number(record.verse);
+    if (Number.isInteger(ch) && Number.isInteger(vs)) {
+      router.replace({
+        pathname: "/",
+        params: { chapter: String(ch), verse: String(vs) },
+      });
+    }
+  };
+
+  useEffect(() => {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+
+    let sub: Notifications.EventSubscription | undefined;
+    (async () => {
+      try {
+        const last = await Notifications.getLastNotificationResponseAsync();
+        if (last) {
+          openFromNotification(last.notification.request.content.data);
+        }
+        sub = Notifications.addNotificationResponseReceivedListener(
+          (response) => {
+            openFromNotification(response.notification.request.content.data);
+          },
+        );
+      } catch (e) {
+        console.log("[notifications] response listener failed", e);
+      }
+    })();
+    return () => {
+      sub?.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     let cancelled = false;
     (async () => {
