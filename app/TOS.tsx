@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Box } from "../components/gluestack/box";
+import { Text } from "../components/gluestack/text";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
 import { NavigationProp } from "../types/customTypes";
@@ -89,15 +90,14 @@ export default function TOS(): React.JSX.Element {
       <ArticleScroll>
         <Text style={articleStyles.updated}>{UPDATED}</Text>
         {SECTIONS.map((s) => (
-          <View key={s.h}>
+          <Box key={s.h}>
             <Text style={articleStyles.h2}>{s.h}</Text>
             <Text style={articleStyles.p}>{s.p}</Text>
-          </View>
+          </Box>
         ))}
-        <View style={styles.end} />
+        <Box className="h-3" />
       </ArticleScroll>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({ end: { height: 12 } });

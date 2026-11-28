@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Pressable,
   ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
   type TextInputInstance,
-  View,
 } from "react-native";
+import { Box } from "../components/gluestack/box";
+import { HStack } from "../components/gluestack/hstack";
+import { Text } from "../components/gluestack/text";
+import { Heading } from "../components/gluestack/heading";
+import { Pressable } from "../components/gluestack/pressable";
+import { Input, InputField } from "../components/gluestack/input";
+import { Spinner } from "../components/gluestack/spinner";
+import { Card } from "../components/gluestack/card";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,7 +26,7 @@ import { resyncNotifications } from "../components/notifications";
 import { pushVerseToWidget } from "../components/widget";
 import { useLanguage } from "../components/LanguageContext";
 import { Eyebrow, IconButton, Ornament, Screen, TopBar } from "../components/ui";
-import { palette } from "../components/theme";
+import { fonts, palette } from "../components/theme";
 import SplashScreen from "../components/SplashScreen";
 
 export default function Home(): React.JSX.Element {
@@ -179,36 +181,49 @@ export default function Home(): React.JSX.Element {
         }
       />
 
-      <View style={styles.searchWrap}>
+      <HStack
+        className="mx-5 mt-2 h-[52px] items-center gap-2 rounded-2xl border px-3.5"
+        style={{
+          backgroundColor: palette.card,
+          borderColor: "rgba(183, 186, 0, 0.25)",
+        }}
+      >
         <Ionicons
           name="search-outline"
           size={18}
           color={palette.inkFaint}
-          style={styles.searchIcon}
         />
-        <TextInput
-          ref={inputRef}
-          style={styles.search}
-          autoComplete="off"
-          autoCorrect={false}
-          placeholder="Jump to verse · e.g. 2.11"
-          placeholderTextColor={palette.inkFaint}
-          value={query}
-          onChangeText={(text) => {
-            setQuery(text);
-            if (text.trim() === "") {
-              setSuggestions([]);
-              setHasMore(false);
-              setSearching(false);
-            } else {
-              setSearching(true);
+        <Input className="h-full flex-1 border-0">
+          <InputField
+            // Template types the field instance as its props; at runtime
+            // the ref forwards to the underlying RN TextInput.
+            ref={
+              inputRef as unknown as React.Ref<
+                React.ComponentRef<typeof InputField>
+              >
             }
-            if (error) setError(null);
-          }}
-          onSubmitEditing={submitSearch}
-          returnKeyType="search"
-          keyboardType="numbers-and-punctuation"
-        />
+            autoComplete="off"
+            autoCorrect={false}
+            placeholder="Jump to verse · e.g. 2.11"
+            placeholderTextColor={palette.inkFaint}
+            value={query}
+            onChangeText={(text) => {
+              setQuery(text);
+              if (text.trim() === "") {
+                setSuggestions([]);
+                setHasMore(false);
+                setSearching(false);
+              } else {
+                setSearching(true);
+              }
+              if (error) setError(null);
+            }}
+            onSubmitEditing={submitSearch}
+            returnKeyType="search"
+            keyboardType="numbers-and-punctuation"
+            style={{ color: palette.ink, fontSize: 16, height: "100%" }}
+          />
+        </Input>
         {query.length > 0 ? (
           <Pressable
             onPress={() => {
@@ -222,25 +237,46 @@ export default function Home(): React.JSX.Element {
             <Ionicons name="close-circle" size={18} color={palette.inkFaint} />
           </Pressable>
         ) : null}
-      </View>
+      </HStack>
 
       {query.trim() !== "" ? (
-        <View style={styles.suggestCard}>
+        <Box
+          className="mx-5 mt-2 overflow-hidden rounded-2xl border"
+          style={{
+            backgroundColor: palette.card,
+            borderColor: "rgba(183, 186, 0, 0.25)",
+          }}
+        >
           {searching && suggestions.length === 0 ? (
-            <Text style={styles.noMatch}>Searching…</Text>
+            <Text
+              className="px-4 py-3.5 text-center"
+              style={{ color: palette.inkFaint, fontSize: 14.5 }}
+            >
+              Searching…
+            </Text>
           ) : suggestions.length === 0 ? (
-            <Text style={styles.noMatch}>No matches — try e.g. 2.11</Text>
+            <Text
+              className="px-4 py-3.5 text-center"
+              style={{ color: palette.inkFaint, fontSize: 14.5 }}
+            >
+              No matches — try e.g. 2.11
+            </Text>
           ) : (
             suggestions.map((s, i) => (
               <Pressable
                 key={`${s.chapter}.${s.verse}`}
                 onPress={() => pickSuggestion(s)}
-                style={[
-                  styles.suggestRow,
-                  i === suggestions.length - 1 && !hasMore && styles.rowLast,
-                ]}
+                className="flex-row items-center gap-2 border-b px-4 py-3"
+                style={{
+                  borderBottomColor: "rgba(185, 196, 214, 0.12)",
+                  borderBottomWidth:
+                    i === suggestions.length - 1 && !hasMore ? 0 : 1,
+                }}
               >
-                <Text style={styles.suggestText}>
+                <Text
+                  className="flex-1"
+                  style={{ color: palette.ink, fontSize: 15.5 }}
+                >
                   Chapter {s.chapter} · Verse {s.verse}
                 </Text>
                 <Ionicons
@@ -252,256 +288,216 @@ export default function Home(): React.JSX.Element {
             ))
           )}
           {hasMore ? (
-            <Text style={styles.moreText}>More matches — keep typing…</Text>
+            <Text
+              className="px-4 py-2.5 text-center"
+              style={{ color: palette.gold, fontSize: 13 }}
+            >
+              More matches — keep typing…
+            </Text>
           ) : null}
-        </View>
+        </Box>
       ) : null}
 
       {error ? (
-        <View style={styles.error}>
+        <HStack
+          className="m-2.5 mx-5 items-center gap-2 rounded-xl border p-3"
+          style={{
+            backgroundColor: "rgba(228, 105, 94, 0.12)",
+            borderColor: "rgba(228, 105, 94, 0.4)",
+          }}
+        >
           <Ionicons
             name="alert-circle-outline"
             size={16}
             color={palette.danger}
           />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
+          <Text
+            className="flex-1"
+            style={{ color: "#F0938A", fontSize: 14 }}
+          >
+            {error}
+          </Text>
+        </HStack>
       ) : null}
 
       {!verse ? (
-        <View style={styles.loading}>
-          <ActivityIndicator size="large" color={palette.gold} />
-        </View>
+        <Box className="flex-1 items-center justify-center">
+          <Spinner size="large" color={palette.gold} />
+        </Box>
       ) : (
         <ScrollView
-          contentContainerStyle={styles.body}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           <Eyebrow>
             Chapter {verse.chapter} · Verse {verse.verse}
           </Eyebrow>
-          <Text style={styles.heading}>
+          <Heading
+            className="mb-[18px] mt-2 text-center"
+            style={{
+              fontFamily: fonts.display,
+              color: palette.ink,
+              fontSize: 30,
+            }}
+          >
             {language === "en"
               ? "The Song Divine"
               : language === "hi"
                 ? "दिव्य गीत"
                 : "దివ్య గీతం"}
-          </Text>
+          </Heading>
 
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>
+          <Card
+            className="mb-4 rounded-[20px] border p-[22px]"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.18)",
+            }}
+          >
+            <Text
+              className="mb-3 uppercase"
+              style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
+            >
               {language === "en"
                 ? "Sanskrit"
                 : language === "hi"
                   ? "श्लोक"
                   : "శ్లోకం"}
             </Text>
-            <Text style={styles.shloka}>{shlokaFor(verse, language)}</Text>
+            <Text
+              className="text-center"
+              style={{
+                fontFamily: fonts.shloka,
+                color: palette.ink,
+                fontSize: 22,
+                lineHeight: 36,
+              }}
+            >
+              {shlokaFor(verse, language)}
+            </Text>
             {language === "en" && verse.engShloka ? (
               <>
                 <Ornament />
-                <Text style={styles.translit}>{verse.engShloka}</Text>
+                <Text
+                  className="text-center italic"
+                  style={{
+                    fontFamily: fonts.shloka,
+                    color: palette.inkDim,
+                    fontSize: 17,
+                    lineHeight: 29,
+                  }}
+                >
+                  {verse.engShloka}
+                </Text>
               </>
             ) : null}
-          </View>
+          </Card>
 
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>
+          <Card
+            className="mb-4 rounded-[20px] border p-[22px]"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.18)",
+            }}
+          >
+            <Text
+              className="mb-3 uppercase"
+              style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
+            >
               {language === "en"
                 ? "Translation"
                 : language === "hi"
                   ? "अनुवाद"
                   : "అనువాదం"}
             </Text>
-            <Text style={styles.translation}>
+            <Text
+              style={{
+                fontFamily: fonts.shloka,
+                color: palette.ink,
+                fontSize: 17.5,
+                lineHeight: 29,
+              }}
+            >
               {definitionFor(verse, language)}
             </Text>
-          </View>
+          </Card>
 
           {Object.entries(verse.engDict).length > 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.cardLabel}>Word Meanings</Text>
+            <Card
+              className="mb-4 rounded-[20px] border p-[22px]"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.18)",
+              }}
+            >
+              <Text
+                className="mb-3 uppercase"
+                style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
+              >
+                Word Meanings
+              </Text>
               {Object.entries(verse.engDict).map(([word, meaning], i, arr) => (
-                <View
+                <HStack
                   key={word}
-                  style={[
-                    styles.dictRow,
-                    i === arr.length - 1 && styles.dictRowLast,
-                  ]}
+                  className="gap-3 py-2.5"
+                  style={{
+                    borderBottomWidth: i === arr.length - 1 ? 0 : 1,
+                    borderBottomColor: "rgba(185, 196, 214, 0.12)",
+                  }}
                 >
-                  <Text style={styles.dictWord}>{word}</Text>
-                  <Text style={styles.dictMeaning}>{meaning}</Text>
-                </View>
+                  <Text
+                    className="flex-1"
+                    style={{
+                      fontFamily: fonts.shloka,
+                      color: palette.goldBright,
+                      fontSize: 16,
+                      lineHeight: 24,
+                    }}
+                  >
+                    {word}
+                  </Text>
+                  <Text
+                    className="flex-[1.4]"
+                    style={{ color: palette.inkDim, fontSize: 15, lineHeight: 24 }}
+                  >
+                    {meaning}
+                  </Text>
+                </HStack>
               ))}
-            </View>
+            </Card>
           ) : null}
 
-          <View style={styles.navRow}>
+          <HStack className="mt-1 gap-3">
             <Pressable
-              style={styles.navBtn}
+              className="h-[54px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl border"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
               onPress={() => step(-1)}
               accessibilityLabel="Previous verse"
             >
               <Ionicons name="chevron-back" size={22} color={palette.gold} />
-              <Text style={styles.navText}>Prev</Text>
+              <Text style={{ color: palette.gold, fontSize: 16, fontWeight: "600" }}>
+                Prev
+              </Text>
             </Pressable>
             <Pressable
-              style={[styles.navBtn, styles.navBtnPrimary]}
+              className="h-[54px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
+              style={{ backgroundColor: palette.gold }}
               onPress={() => step(1)}
               accessibilityLabel="Next verse"
             >
-              <Text style={[styles.navText, styles.navTextPrimary]}>Next</Text>
+              <Text style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "600" }}>
+                Next
+              </Text>
               <Ionicons
                 name="chevron-forward"
                 size={22}
                 color={palette.bgDeep}
               />
             </Pressable>
-          </View>
+          </HStack>
         </ScrollView>
       )}
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  searchWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: palette.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(183, 186, 0, 0.25)",
-    marginHorizontal: 20,
-    marginTop: 8,
-    paddingHorizontal: 14,
-    height: 52,
-    gap: 8,
-  },
-  searchIcon: { opacity: 0.8 },
-  search: { flex: 1, color: palette.ink, fontSize: 16, height: "100%" },
-  suggestCard: {
-    backgroundColor: palette.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(183, 186, 0, 0.25)",
-    marginHorizontal: 20,
-    marginTop: 8,
-    overflow: "hidden",
-  },
-  suggestRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(185, 196, 214, 0.12)",
-    gap: 8,
-  },
-  rowLast: { borderBottomWidth: 0 },
-  suggestText: { flex: 1, color: palette.ink, fontSize: 15.5 },
-  noMatch: {
-    color: palette.inkFaint,
-    fontSize: 14.5,
-    textAlign: "center",
-    paddingVertical: 14,
-  },
-  moreText: {
-    color: palette.gold,
-    fontSize: 13,
-    textAlign: "center",
-    paddingVertical: 10,
-  },
-  error: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginHorizontal: 20,
-    marginTop: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: "rgba(228, 105, 94, 0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(228, 105, 94, 0.4)",
-  },
-  errorText: { color: "#F0938A", fontSize: 14, flex: 1 },
-  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
-  body: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 },
-  heading: {
-    fontFamily: "Marcellus",
-    color: palette.ink,
-    fontSize: 30,
-    textAlign: "center",
-    marginTop: 8,
-    marginBottom: 18,
-  },
-  card: {
-    backgroundColor: palette.card,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(183, 186, 0, 0.18)",
-    padding: 22,
-    marginBottom: 16,
-  },
-  cardLabel: {
-    color: palette.gold,
-    fontSize: 11,
-    letterSpacing: 2.5,
-    textTransform: "uppercase",
-    marginBottom: 12,
-  },
-  shloka: {
-    fontFamily: "TiroDevanagariSanskrit",
-    color: palette.ink,
-    fontSize: 22,
-    lineHeight: 36,
-    textAlign: "center",
-  },
-  translit: {
-    fontFamily: "TiroDevanagariSanskrit",
-    color: palette.inkDim,
-    fontSize: 17,
-    lineHeight: 29,
-    textAlign: "center",
-    fontStyle: "italic",
-  },
-  translation: {
-    fontFamily: "TiroDevanagariSanskrit",
-    color: palette.ink,
-    fontSize: 17.5,
-    lineHeight: 29,
-  },
-  dictRow: {
-    flexDirection: "row",
-    gap: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(185, 196, 214, 0.12)",
-  },
-  dictRowLast: { borderBottomWidth: 0 },
-  dictWord: {
-    flex: 1,
-    fontFamily: "TiroDevanagariSanskrit",
-    color: palette.goldBright,
-    fontSize: 16,
-    lineHeight: 24,
-  },
-  dictMeaning: { flex: 1.4, color: palette.inkDim, fontSize: 15, lineHeight: 24 },
-  navRow: { flexDirection: "row", gap: 12, marginTop: 4 },
-  navBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    height: 54,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(183, 186, 0, 0.4)",
-    backgroundColor: "transparent",
-  },
-  navBtnPrimary: { backgroundColor: palette.gold, borderColor: palette.gold },
-  navText: { color: palette.gold, fontSize: 16, fontWeight: "600" },
-  navTextPrimary: { color: palette.bgDeep },
-});

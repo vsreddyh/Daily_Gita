@@ -1,19 +1,17 @@
 import { useCallback, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, ScrollView } from "react-native";
+import { Box } from "../components/gluestack/box";
+import { VStack } from "../components/gluestack/vstack";
+import { Text } from "../components/gluestack/text";
+import { Pressable } from "../components/gluestack/pressable";
+import { Card } from "../components/gluestack/card";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { NavigationProp } from "../types/customTypes";
 import { useDB, type HistoryEntry } from "../components/SQLite";
 import { IconButton, Screen, TopBar } from "../components/ui";
-import { palette } from "../components/theme";
+import { fonts, palette } from "../components/theme";
 
 export default function History(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
@@ -70,43 +68,83 @@ export default function History(): React.JSX.Element {
         }
       />
       {entries.length === 0 ? (
-        <View style={styles.empty}>
+        <VStack className="flex-1 items-center justify-center p-10">
           <Ionicons
             name="time-outline"
             size={56}
             color="rgba(183, 186, 0, 0.4)"
           />
-          <Text style={styles.emptyTitle}>No verses yet</Text>
-          <Text style={styles.emptyText}>
+          <Text
+            className="mt-4"
+            style={{
+              fontFamily: fonts.display,
+              color: palette.ink,
+              fontSize: 24,
+            }}
+          >
+            No verses yet
+          </Text>
+          <Text
+            className="mt-2 text-center"
+            style={{ color: palette.inkDim, fontSize: 15, lineHeight: 23 }}
+          >
             Verses you read will appear here, grouped by day.
           </Text>
-        </View>
+        </VStack>
       ) : (
         <ScrollView
-          contentContainerStyle={styles.body}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
           {dates.map((date) => (
-            <View key={date} style={styles.group}>
-              <Text style={styles.date}>{date}</Text>
-              <View style={styles.card}>
+            <Box key={date} className="mb-5">
+              <Text
+                className="mb-2.5 ml-1"
+                style={{
+                  fontFamily: fonts.display,
+                  color: palette.gold,
+                  fontSize: 17,
+                }}
+              >
+                {date}
+              </Text>
+              <Card
+                className="overflow-hidden rounded-[18px] border p-0"
+                style={{
+                  backgroundColor: palette.card,
+                  borderColor: "rgba(183, 186, 0, 0.18)",
+                }}
+              >
                 {entries
                   .filter((e) => e.date === date)
                   .map((e, i, arr) => (
                     <Pressable
                       key={e.id}
                       onPress={() => openVerse(e)}
-                      style={[
-                        styles.row,
-                        i === arr.length - 1 && styles.rowLast,
-                      ]}
+                      className="flex-row items-center gap-2 px-[18px] py-3.5"
+                      style={{
+                        borderBottomWidth:
+                          i === arr.length - 1 ? 0 : 1,
+                        borderBottomColor: "rgba(185, 196, 214, 0.12)",
+                      }}
                     >
-                      <View style={styles.rowText}>
-                        <Text style={styles.ref}>
+                      <VStack className="flex-1">
+                        <Text
+                          style={{
+                            color: palette.ink,
+                            fontSize: 16.5,
+                            fontWeight: "500",
+                          }}
+                        >
                           Chapter {e.chapter} · Verse {e.verse}
                         </Text>
-                        <Text style={styles.time}>{e.time}</Text>
-                      </View>
+                        <Text
+                          className="mt-0.5"
+                          style={{ color: palette.inkFaint, fontSize: 13 }}
+                        >
+                          {e.time}
+                        </Text>
+                      </VStack>
                       <Ionicons
                         name="chevron-forward"
                         size={20}
@@ -114,57 +152,11 @@ export default function History(): React.JSX.Element {
                       />
                     </Pressable>
                   ))}
-              </View>
-            </View>
+              </Card>
+            </Box>
           ))}
         </ScrollView>
       )}
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  body: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
-  group: { marginBottom: 20 },
-  date: {
-    fontFamily: "Marcellus",
-    color: palette.gold,
-    fontSize: 17,
-    marginBottom: 10,
-    marginLeft: 4,
-  },
-  card: {
-    backgroundColor: palette.card,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "rgba(183, 186, 0, 0.18)",
-    overflow: "hidden",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(185, 196, 214, 0.12)",
-    gap: 8,
-  },
-  rowLast: { borderBottomWidth: 0 },
-  rowText: { flex: 1 },
-  ref: { color: palette.ink, fontSize: 16.5, fontWeight: "500" },
-  time: { color: palette.inkFaint, fontSize: 13, marginTop: 2 },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 40 },
-  emptyTitle: {
-    fontFamily: "Marcellus",
-    color: palette.ink,
-    fontSize: 24,
-    marginTop: 16,
-  },
-  emptyText: {
-    color: palette.inkDim,
-    fontSize: 15,
-    textAlign: "center",
-    marginTop: 8,
-    lineHeight: 23,
-  },
-});
