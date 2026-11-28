@@ -31,7 +31,11 @@ import {
   installApk,
   type UpdateInfo,
 } from "../components/appUpdate";
-import { isWidgetAvailable, requestWidgetPin } from "../components/widget";
+import {
+  getInstallerPackage,
+  isWidgetAvailable,
+  requestWidgetPin,
+} from "../components/widget";
 import { APP_VERSION } from "../components/version";
 import { Screen, TopBar } from "../components/ui";
 import { fonts, palette } from "../components/theme";
@@ -58,13 +62,23 @@ export default function Settings(): React.JSX.Element {
   >("idle");
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateApkUri, setUpdateApkUri] = useState<string | null>(null);
+  const [updateApkVersion, setUpdateApkVersion] = useState<string | null>(null);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [installerSource, setInstallerSource] = useState<string | null>(null);
   const updateBusy = useRef(false);
   // In-app updates only work in Android native builds (GitHub APK +
   // system installer). Hidden in Expo Go and on iOS.
   const showUpdater =
     Platform.OS === "android" && Constants.appOwnership !== AppOwnership.Expo;
+
+  useEffect(() => {
+    if (!showUpdater) return;
+    void (async () => {
+      setInstallerSource(await getInstallerPackage());
+    })();
+  }, [showUpdater]);
+  const isPlayInstall = installerSource === "com.android.vending";
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
   // can't overwrite state after unmount.
@@ -123,6 +137,10 @@ export default function Settings(): React.JSX.Element {
   const checkUpdates = async () => {
     setUpdatePhase("checking");
     setUpdateError(null);
+    // Drop any previously downloaded APK: retrying after a failed
+    // download must never install a stale version.
+    setUpdateApkUri(null);
+    setUpdateApkVersion(null);
     const r = await checkForUpdate();
     if (r.status === "latest") {
       setUpdatePhase("latest");
@@ -148,6 +166,7 @@ export default function Settings(): React.JSX.Element {
         );
       });
       setUpdateApkUri(uri);
+      setUpdateApkVersion(updateInfo.version);
       await installApk(uri);
       setUpdatePhase("ready");
     } catch (e) {
@@ -498,9 +517,18 @@ export default function Settings(): React.JSX.Element {
               style={{ color: palette.inkFaint, fontSize: 13.5 }}
             >
               Installed {currentVersion()} · updates come from GitHub
-              releases. Sideloaded installs only — Play Store installs
-              update through the Play Store.
+              releases. Sideloaded installs only.
             </Text>
+            {isPlayInstall ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                Installed from Google Play — updates come through the Play
+                Store.
+              </Text>
+            ) : (
+              <>
             {updatePhase === "available" && updateInfo ? (
               <>
                 <Text
@@ -575,7 +603,7 @@ export default function Settings(): React.JSX.Element {
                 <ButtonText
                   style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
                 >
-                  Open installer
+                  Open installer{updateApkVersion ? ` (v${updateApkVersion})` : ""}
                 </ButtonText>
               </Button>
             ) : (
@@ -596,6 +624,8 @@ export default function Settings(): React.JSX.Element {
                       : "Check for updates"}
                 </ButtonText>
               </Button>
+            )}
+              </>
             )}
           </>
         ) : null}

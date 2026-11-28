@@ -7,6 +7,7 @@ const WidgetModule = (
   | {
       updateWidget: (shloka: string, reference: string) => Promise<void>;
       requestPin: () => Promise<boolean>;
+      getInstallerPackage: () => Promise<string | null>;
     }
   | undefined;
 
@@ -44,6 +45,17 @@ export async function requestWidgetPin(): Promise<boolean | null> {
     return await WidgetModule.requestPin();
   } catch (e) {
     console.log("[widget] pin request failed", e);
+    return null;
+  }
+}
+
+/** Installer package name, or null when unknown. See WidgetModule native. */
+export async function getInstallerPackage(): Promise<string | null> {
+  try {
+    if (!WidgetModule) return null;
+    return await WidgetModule.getInstallerPackage();
+  } catch (e) {
+    console.log("[widget] installer lookup failed", e);
     return null;
   }
 }
