@@ -114,7 +114,17 @@ export default function RootLayout(): React.JSX.Element {
               drawerContent={(props: DrawerContentComponentProps) => (
                 <CustomDrawerContent {...props} />
               )}
-            />
+            >
+              <Drawer.Screen name="index" options={{ title: "Today's Verse" }} />
+              <Drawer.Screen name="History" options={{ title: "History" }} />
+              <Drawer.Screen name="Settings" options={{ title: "Settings" }} />
+              <Drawer.Screen name="TOS" options={{ title: "Terms of Service" }} />
+              <Drawer.Screen name="PP" options={{ title: "Privacy Policy" }} />
+              <Drawer.Screen
+                name="Feedback"
+                options={{ title: "Feedback & Support" }}
+              />
+            </Drawer>
           </LanguageProvider>
         </SafeAreaProvider>
       </GestureHandlerRootView>
