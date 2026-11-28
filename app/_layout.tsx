@@ -182,6 +182,7 @@ function CustomDrawerContent(
             fontFamily: fonts.display,
             color: palette.gold,
             fontSize: 32,
+            lineHeight: 44,
             letterSpacing: 0.5,
             fontWeight: "400",
           }}

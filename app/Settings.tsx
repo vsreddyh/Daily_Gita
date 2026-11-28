@@ -71,20 +71,29 @@ export default function Settings(): React.JSX.Element {
   );
   const updateBusy = useRef(false);
   const [updateBusyUi, setUpdateBusyUi] = useState(false);
-  // Set when the user hits Cancel: in-flight check/download completions
-  // must not overwrite the idle state the UI already moved to.
-  const userCancelledRef = useRef(false);
+  // Generation counter: every new operation bumps it; stale async
+  // continuations (cancelled checks/downloads) must ignore their results.
+  const opRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const dlRef = useRef<{ cancel: () => Promise<void> } | null>(null);
+  const beginOp = (): number | null => {
+    if (updateBusy.current) return null;
+    updateBusy.current = true;
+    setUpdateBusyUi(true);
+    opRef.current += 1;
+    return opRef.current;
+  };
+  const endOp = (op: number) => {
+    if (opRef.current === op) {
+      updateBusy.current = false;
+      setUpdateBusyUi(false);
+    }
+  };
+  const isCurrentOp = (op: number) => opRef.current === op;
   // In-app updates only work in Android native builds (GitHub APK +
   // system installer). Hidden in Expo Go and on iOS.
   const showUpdater =
     Platform.OS === "android" && Constants.appOwnership !== AppOwnership.Expo;
-
-  const setBusy = (v: boolean) => {
-    updateBusy.current = v;
-    setUpdateBusyUi(v);
-  };
 
   const [installerTried, setInstallerTried] = useState(false);
 
@@ -187,9 +196,8 @@ export default function Settings(): React.JSX.Element {
   };
 
   const checkUpdates = async () => {
-    if (updateBusy.current) return;
-    setBusy(true);
-    userCancelledRef.current = false;
+    const op = beginOp();
+    if (op === null) return;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -202,7 +210,7 @@ export default function Settings(): React.JSX.Element {
     void clearCachedApk();
     try {
       const r = await checkForUpdate({ signal: ctrl.signal });
-      if (ctrl.signal.aborted || userCancelledRef.current) return;
+      if (ctrl.signal.aborted || !isCurrentOp(op)) return;
       if (r.status === "latest") {
         setUpdatePhase("latest");
       } else if (r.status === "available") {
@@ -213,16 +221,20 @@ export default function Settings(): React.JSX.Element {
         setUpdatePhase("error");
       }
     } catch (e) {
-      if (ctrl.signal.aborted || userCancelledRef.current) return;
+      if (ctrl.signal.aborted || !isCurrentOp(op)) return;
       setUpdateError(e instanceof Error ? e.message : "Check failed");
       setUpdatePhase("error");
     } finally {
-      setBusy(false);
+      endOp(op);
     }
   };
 
   const cancelUpdate = () => {
-    userCancelledRef.current = true;
+    // Invalidate any in-flight op first so its late continuations are
+    // ignored, then reset to idle synchronously.
+    opRef.current += 1;
+    updateBusy.current = false;
+    setUpdateBusyUi(false);
     abortRef.current?.abort();
     abortRef.current = null;
     dlRef.current?.cancel().catch(() => {});
@@ -233,13 +245,12 @@ export default function Settings(): React.JSX.Element {
     setUpdateProgress(0);
     setUpdateError(null);
     setUpdatePhase("idle");
-    setBusy(false);
   };
 
   const downloadUpdate = async () => {
-    if (!updateInfo || updateBusy.current) return;
-    setBusy(true);
-    userCancelledRef.current = false;
+    if (!updateInfo) return;
+    const op = beginOp();
+    if (op === null) return;
     setUpdatePhase("downloading");
     setUpdateProgress(0);
     setUpdateError(null);
@@ -252,21 +263,20 @@ export default function Settings(): React.JSX.Element {
       dlRef.current = dl;
       const uri = await dl.done;
       dlRef.current = null;
-      if (userCancelledRef.current) return;
+      if (!isCurrentOp(op)) return;
       setUpdateApkUri(uri);
       setUpdateApkVersion(updateInfo.version);
       await installApk(uri);
+      if (!isCurrentOp(op)) return;
       setUpdatePhase("ready");
     } catch (e) {
-      // A user-cancelled download was already reset to idle by
-      // cancelUpdate — never overwrite that with an error.
-      if (userCancelledRef.current) return;
+      if (!isCurrentOp(op)) return;
       // Keep any fully-downloaded APK so the user can retry the installer
       // without downloading again.
       setUpdateError(e instanceof Error ? e.message : "Download failed");
       setUpdatePhase("error");
     } finally {
-      setBusy(false);
+      endOp(op);
     }
   };
 
@@ -286,16 +296,19 @@ export default function Settings(): React.JSX.Element {
   };
 
   const openInstaller = async () => {
-    if (!updateApkUri || updateBusy.current) return;
-    setBusy(true);
+    if (!updateApkUri) return;
+    const op = beginOp();
+    if (op === null) return;
     try {
       await installApk(updateApkUri);
+      if (!isCurrentOp(op)) return;
       setUpdatePhase("ready");
     } catch (e) {
+      if (!isCurrentOp(op)) return;
       setUpdateError(e instanceof Error ? e.message : "Couldn't open installer");
       setUpdatePhase("error");
     } finally {
-      setBusy(false);
+      endOp(op);
     }
   };
 
@@ -349,7 +362,7 @@ export default function Settings(): React.JSX.Element {
       >
         <Text
           className="mb-1 ml-1"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           Language
         </Text>
@@ -386,6 +399,7 @@ export default function Settings(): React.JSX.Element {
                       fontFamily: fonts.shloka,
                       color: palette.ink,
                       fontSize: 20,
+                      lineHeight: 30,
                     }}
                   >
                     {opt.native}
@@ -419,7 +433,7 @@ export default function Settings(): React.JSX.Element {
 
         <Text
           className="mb-1 ml-1 mt-[26px]"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           Notifications
         </Text>
@@ -442,6 +456,7 @@ export default function Settings(): React.JSX.Element {
                 fontFamily: fonts.shloka,
                 color: palette.ink,
                 fontSize: 20,
+                lineHeight: 30,
               }}
             >
               Verse reminders
@@ -558,7 +573,7 @@ export default function Settings(): React.JSX.Element {
 
         <Text
           className="mb-1 ml-1 mt-[26px]"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           Widget
         </Text>
@@ -584,7 +599,7 @@ export default function Settings(): React.JSX.Element {
 
         <Text
           className="mb-1 ml-1 mt-[26px]"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           About
         </Text>
@@ -601,6 +616,7 @@ export default function Settings(): React.JSX.Element {
                 fontFamily: fonts.shloka,
                 color: palette.ink,
                 fontSize: 20,
+                lineHeight: 30,
               }}
             >
               Daily Gita
@@ -618,7 +634,7 @@ export default function Settings(): React.JSX.Element {
           <>
             <Text
               className="mb-1 ml-1 mt-[26px]"
-              style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+              style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
             >
               App updates
             </Text>
