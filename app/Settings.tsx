@@ -251,7 +251,7 @@ export default function Settings(): React.JSX.Element {
 
   const cancelUpdate = async () => {
     // Invalidate any in-flight op first so its late continuations are
-    // ignored, then reset to idle synchronously.
+    // ignored, then reset synchronously.
     opRef.current += 1;
     updateBusy.current = false;
     setUpdateBusyUi(false);
@@ -259,14 +259,20 @@ export default function Settings(): React.JSX.Element {
     abortRef.current = null;
     dlRef.current?.cancel().catch(() => {});
     dlRef.current = null;
-    setUpdateApkUri(null);
-    setUpdateApkVersion(null);
-    setUpdateProgress(0);
-    setUpdateError(null);
-    setUpdatePhase("idle");
-    // Awaited: a subsequent download must not start writing until any
-    // leftover partial file from the cancelled run is gone.
-    await clearCachedApk();
+    if (updatePhase === "downloading") {
+      // A download was in flight: drop the partial file and its state.
+      setUpdateApkUri(null);
+      setUpdateApkVersion(null);
+      setUpdateProgress(0);
+      setUpdateError(null);
+      await clearCachedApk();
+      setUpdatePhase("idle");
+    } else {
+      // Was only checking: leave any cached download untouched and
+      // restore the phase it was checked from.
+      setUpdateError(null);
+      setUpdatePhase(updateApkUri ? "ready" : "idle");
+    }
   };
 
   const downloadUpdate = async () => {
