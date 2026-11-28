@@ -193,7 +193,7 @@ export default function Home(): React.JSX.Element {
           size={18}
           color={palette.inkFaint}
         />
-        <Input className="h-full flex-1 border-0">
+        <Input className="h-full flex-1 rounded-none border-0 bg-transparent px-0 shadow-none dark:bg-transparent">
           <InputField
             // Template types the field instance as its props; at runtime
             // the ref forwards to the underlying RN TextInput.

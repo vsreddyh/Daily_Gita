@@ -161,6 +161,7 @@ export default function Settings(): React.JSX.Element {
         <RadioGroup
           value={language}
           onChange={(v) => setLanguage(v as Language)}
+          className="gap-0"
         >
           {OPTIONS.map((opt) => {
             const selected = language === opt.value;
