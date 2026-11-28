@@ -10,7 +10,10 @@ name: ci
 #   Debug-signed via the tracked debug.keystore, so plain `adb install`.
 #   (Not for Play upload until a real upload key via secrets is wired.)
 # - android-release: release AAB + APK on version tags (v*) and publishes
-#   a GitHub Release.
+#   a GitHub Release. Debug-signed: fine for local install and bundletool
+#   validation, NOT for Play upload (also REQUEST_INSTALL_PACKAGES draws
+#   extra Play review). Release checklist — bump together or versions
+#   drift: app.json `version`, android versionName/versionCode, v* tag.
 on:
   push:
     branches: [main]

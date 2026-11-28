@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { Alert, ScrollView } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Platform, ScrollView } from "react-native";
+import Constants from "expo-constants";
 import { VStack } from "../components/gluestack/vstack";
 import { HStack } from "../components/gluestack/hstack";
 import { Text } from "../components/gluestack/text";
@@ -59,6 +60,11 @@ export default function Settings(): React.JSX.Element {
   const [updateApkUri, setUpdateApkUri] = useState<string | null>(null);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const updateBusy = useRef(false);
+  // In-app updates only work in Android native builds (GitHub APK +
+  // system installer). Hidden in Expo Go and on iOS.
+  const showUpdater =
+    Platform.OS === "android" && Constants.appOwnership !== "expo";
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
   // can't overwrite state after unmount.
@@ -130,7 +136,8 @@ export default function Settings(): React.JSX.Element {
   };
 
   const downloadUpdate = async () => {
-    if (!updateInfo) return;
+    if (!updateInfo || updateBusy.current) return;
+    updateBusy.current = true;
     setUpdatePhase("downloading");
     setUpdateProgress(0);
     setUpdateError(null);
@@ -144,8 +151,12 @@ export default function Settings(): React.JSX.Element {
       await installApk(uri);
       setUpdatePhase("ready");
     } catch (e) {
+      // Keep any downloaded APK so the user can retry the installer
+      // without downloading again.
       setUpdateError(e instanceof Error ? e.message : "Download failed");
       setUpdatePhase("error");
+    } finally {
+      updateBusy.current = false;
     }
   };
 
@@ -159,7 +170,8 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const sendTest = async () => {    const ok = await scheduleTestNotification({
+  const sendTest = async () => {
+    const ok = await scheduleTestNotification({
       getSetting,
       setSetting,
       getVerseForDate,
@@ -473,103 +485,120 @@ export default function Settings(): React.JSX.Element {
           </VStack>
         </Card>
 
-        <Text
-          className="mb-1 ml-1 mt-[26px]"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
-        >
-          App updates
-        </Text>
-        <Text
-          className="mb-3.5 ml-1"
-          style={{ color: palette.inkFaint, fontSize: 13.5 }}
-        >
-          Installed {currentVersion()} · updates come from GitHub releases.
-        </Text>
-        {updatePhase === "available" && updateInfo ? (
-          <Text
-            className="mb-3.5 ml-1"
-            style={{ color: palette.inkDim, fontSize: 14.5 }}
-          >
-            v{updateInfo.version} is available (~110 MB download).
-          </Text>
-        ) : null}
-        {updatePhase === "latest" ? (
-          <Text
-            className="mb-3.5 ml-1"
-            style={{ color: palette.inkDim, fontSize: 14.5 }}
-          >
-            You&apos;re on the latest version.
-          </Text>
-        ) : null}
-        {updatePhase === "downloading" ? (
-          <Text
-            className="mb-3.5 ml-1"
-            style={{ color: palette.inkDim, fontSize: 14.5 }}
-          >
-            Downloading… {updateProgress}%
-          </Text>
-        ) : null}
-        {updatePhase === "ready" ? (
-          <Text
-            className="mb-3.5 ml-1"
-            style={{ color: palette.inkDim, fontSize: 14.5 }}
-          >
-            Downloaded — finish in the installer. If you dismissed it:
-          </Text>
-        ) : null}
-        {updatePhase === "error" && updateError ? (
-          <Text
-            className="mb-3.5 ml-1"
-            style={{ color: palette.danger, fontSize: 14.5 }}
-          >
-            {updateError}
-          </Text>
-        ) : null}
-        {updatePhase === "available" && updateInfo ? (
-          <Button
-            onPress={downloadUpdate}
-            className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
-            style={{ backgroundColor: palette.gold }}
-          >
-            <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
-            <ButtonText
-              style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+        {showUpdater ? (
+          <>
+            <Text
+              className="mb-1 ml-1 mt-[26px]"
+              style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
             >
-              Download &amp; install v{updateInfo.version}
-            </ButtonText>
-          </Button>
-        ) : updatePhase === "ready" ? (
-          <Button
-            onPress={openInstaller}
-            className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
-            style={{ backgroundColor: palette.gold }}
-          >
-            <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
-            <ButtonText
-              style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+              App updates
+            </Text>
+            <Text
+              className="mb-3.5 ml-1"
+              style={{ color: palette.inkFaint, fontSize: 13.5 }}
             >
-              Open installer
-            </ButtonText>
-          </Button>
-        ) : (
-          <Button
-            onPress={checkUpdates}
-            isDisabled={updatePhase === "checking" || updatePhase === "downloading"}
-            className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
-            style={{ backgroundColor: palette.gold }}
-          >
-            <Ionicons name="refresh-outline" size={18} color={palette.bgDeep} />
-            <ButtonText
-              style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
-            >
-              {updatePhase === "checking"
-                ? "Checking…"
-                : updatePhase === "downloading"
-                  ? `Downloading… ${updateProgress}%`
-                  : "Check for updates"}
-            </ButtonText>
-          </Button>
-        )}
+              Installed {currentVersion()} · updates come from GitHub
+              releases. Sideloaded installs only — Play Store installs
+              update through the Play Store.
+            </Text>
+            {updatePhase === "available" && updateInfo ? (
+              <>
+                <Text
+                  className="mb-3.5 ml-1"
+                  style={{ color: palette.inkDim, fontSize: 14.5 }}
+                >
+                  v{updateInfo.version} is available.
+                </Text>
+                {updateInfo.notes ? (
+                  <Text
+                    className="mb-3.5 ml-1"
+                    numberOfLines={4}
+                    style={{ color: palette.inkFaint, fontSize: 13.5, lineHeight: 20 }}
+                  >
+                    {updateInfo.notes}
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
+            {updatePhase === "latest" ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                You&apos;re on the latest version.
+              </Text>
+            ) : null}
+            {updatePhase === "downloading" ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                Downloading… {updateProgress}%
+              </Text>
+            ) : null}
+            {updatePhase === "ready" ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                Downloaded — finish in the installer. If you dismissed it:
+              </Text>
+            ) : null}
+            {updatePhase === "error" && updateError ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.danger, fontSize: 14.5 }}
+              >
+                {updateError}
+              </Text>
+            ) : null}
+            {updatePhase === "available" && updateInfo ? (
+              <Button
+                onPress={downloadUpdate}
+                className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                style={{ backgroundColor: palette.gold }}
+              >
+                <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
+                <ButtonText
+                  style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                >
+                  Download &amp; install v{updateInfo.version}
+                </ButtonText>
+              </Button>
+            ) : updatePhase === "ready" || (updatePhase === "error" && updateApkUri) ? (
+              <Button
+                onPress={openInstaller}
+                className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                style={{ backgroundColor: palette.gold }}
+              >
+                <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
+                <ButtonText
+                  style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                >
+                  Open installer
+                </ButtonText>
+              </Button>
+            ) : (
+              <Button
+                onPress={checkUpdates}
+                isDisabled={updatePhase === "checking" || updatePhase === "downloading"}
+                className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                style={{ backgroundColor: palette.gold }}
+              >
+                <Ionicons name="refresh-outline" size={18} color={palette.bgDeep} />
+                <ButtonText
+                  style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                >
+                  {updatePhase === "checking"
+                    ? "Checking…"
+                    : updatePhase === "downloading"
+                      ? `Downloading… ${updateProgress}%`
+                      : "Check for updates"}
+                </ButtonText>
+              </Button>
+            )}
+          </>
+        ) : null}
       </ScrollView>
     </Screen>
   );

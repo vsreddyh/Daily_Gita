@@ -1,12 +1,10 @@
-import Constants from "expo-constants";
-import * as Application from "expo-application";
+import { APP_VERSION } from "./version";
 import {
   cacheDirectory,
   createDownloadResumable,
   getContentUriAsync,
 } from "expo-file-system/legacy";
 import { startActivityAsync } from "expo-intent-launcher";
-import { APP_VERSION } from "./version";
 
 const OWNER = "vsreddyh";
 const REPO = "Daily_Gita";
@@ -48,11 +46,7 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export function currentVersion(): string {
-  return (
-    Application.nativeApplicationVersion ??
-    Constants.expoConfig?.version ??
-    APP_VERSION
-  );
+  return APP_VERSION;
 }
 
 export async function checkForUpdate(): Promise<UpdateCheck> {
@@ -73,16 +67,31 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       typeof tagRaw === "string" || typeof tagRaw === "number"
         ? String(tagRaw).replace(/^[vV]/, "")
         : "";
-    const assets = Array.isArray(json.assets) ? json.assets : [];
-    const apk = assets.find((a) => {
-      if (typeof a !== "object" || a === null) return false;
+    const rawAssets: unknown[] = Array.isArray(json.assets)
+      ? json.assets
+      : [];
+    interface ReleaseAsset {
+      name: string;
+      browser_download_url: string;
+    }
+    const apkAssets: ReleaseAsset[] = [];
+    for (const a of rawAssets) {
+      if (typeof a !== "object" || a === null) continue;
       const rec = a as { name?: unknown; browser_download_url?: unknown };
-      return (
+      if (
         typeof rec.name === "string" &&
-        /app-release\.apk$/i.test(rec.name) &&
+        /\.apk$/i.test(rec.name) &&
         typeof rec.browser_download_url === "string"
-      );
-    }) as { browser_download_url: string } | undefined;
+      ) {
+        apkAssets.push({
+          name: rec.name,
+          browser_download_url: rec.browser_download_url,
+        });
+      }
+    }
+    const apk =
+      apkAssets.find((a) => /app-release\.apk$/i.test(a.name)) ??
+      apkAssets[0];
     if (!tag || !apk) {
       return { status: "error", message: "No APK in latest release" };
     }
