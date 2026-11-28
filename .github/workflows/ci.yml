@@ -1,16 +1,16 @@
 name: ci
 
-# Single CI workflow: static checks, debug APK builds, and tagged
+# Single CI workflow: static checks, release APK builds, and tagged
 # releases. Uses the tracked android/ project directly with Gradle —
 # no prebuild, so the custom widget files are never wiped.
 #
 # - check: tsc + lint (gates). expo-doctor is advisory only — the
 #   non-CNG layout warning is expected (tracked android/ for the widget).
-# - android-apk: debug APK on every push to main and every PR.
+# - android-apk: release APK on every push to main and every PR.
 #   Debug-signed via the tracked debug.keystore, so plain `adb install`.
+#   (Not for Play upload until a real upload key via secrets is wired.)
 # - android-release: release AAB + APK on version tags (v*) and publishes
-#   a GitHub Release. Local validation only — not for Play upload until
-#   a real upload key via secrets is wired.
+#   a GitHub Release.
 on:
   push:
     branches: [main]
@@ -63,13 +63,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: cd android && ./gradlew assembleDebug --no-daemon
+      - name: Build release APK
+        run: cd android && ./gradlew assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
-          name: daily-gita-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: daily-gita-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
   android-release:
