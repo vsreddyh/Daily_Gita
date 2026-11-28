@@ -197,7 +197,7 @@ export default function Settings(): React.JSX.Element {
                   </Text>
                 </VStack>
                 <RadioIndicator
-                  className="h-[26px] w-[26px] items-center justify-center rounded-full border-[1.5px]"
+                  className="h-[26px] w-[26px] items-center justify-center rounded-full border-[1.5px] bg-transparent shadow-none dark:bg-transparent"
                   style={
                     selected
                       ? {
@@ -272,7 +272,10 @@ export default function Settings(): React.JSX.Element {
                   onPress={() => changeFreq(o.value)}
                   className="rounded-full border-[1.5px] px-[18px] py-2.5"
                   style={{
-                    borderColor: "rgba(183, 186, 0, 0.35)",
+                    borderColor:
+                      freq === o.value
+                        ? palette.gold
+                        : "rgba(183, 186, 0, 0.35)",
                     backgroundColor:
                       freq === o.value ? palette.gold : "transparent",
                   }}
@@ -385,7 +388,7 @@ export default function Settings(): React.JSX.Element {
           About
         </Text>
         <Card
-          className="flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+          className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
           style={{
             backgroundColor: palette.card,
             borderColor: "rgba(183, 186, 0, 0.18)",

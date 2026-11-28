@@ -193,6 +193,7 @@ function CustomDrawerContent(
             color: palette.gold,
             fontSize: 32,
             letterSpacing: 0.5,
+            fontWeight: "400",
           }}
         >
           Bhagavad Gita
