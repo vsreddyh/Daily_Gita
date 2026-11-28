@@ -17,6 +17,10 @@ name: ci
 #   Never rotate the signing key once sideload updates have shipped:
 #   Android blocks cross-signature updates and would strand every
 #   existing install on the old key with no migration path.
+#   For the in-app updater to see a release it must be public (not a
+#   draft), not a prerelease, and carry an .apk asset. Name release APKs
+#   app-release-vc<N>.apk (N = required versionCode) so the updater can
+#   refuse uninstallable downloads; plain app-release.apk skips the gate.
 on:
   push:
     branches: [main]

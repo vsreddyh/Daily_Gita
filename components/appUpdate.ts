@@ -1,4 +1,4 @@
-import { APP_VERSION } from "./version";
+import { APP_VERSION, APP_BUILD_NUMBER } from "./version";
 import {
   cacheDirectory,
   createDownloadResumable,
@@ -90,10 +90,22 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       }
     }
     const apk =
-      apkAssets.find((a) => /app-release\.apk$/i.test(a.name)) ??
+      apkAssets.find((a) => /app-release(-vc\d+)?\.apk$/i.test(a.name)) ??
       apkAssets[0];
     if (!tag || !apk) {
       return { status: "error", message: "No APK in latest release" };
+    }
+    // Optional per-asset gate: app-release-vc<N>.apk requires
+    // versionCode >= N. Without it, a tag-only bump downloads an APK
+    // Android will refuse to install over the current build.
+    const vcMatch = /[-.]vc(\d+)\.apk$/i.exec(apk.name);
+    const requiredVc = vcMatch ? Number(vcMatch[1]) : null;
+    if (
+      requiredVc !== null &&
+      APP_BUILD_NUMBER !== null &&
+      APP_BUILD_NUMBER >= requiredVc
+    ) {
+      return { status: "latest" };
     }
     if (compareVersions(tag, currentVersion()) <= 0) {
       return { status: "latest" };

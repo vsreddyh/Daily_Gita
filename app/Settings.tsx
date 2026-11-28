@@ -65,7 +65,9 @@ export default function Settings(): React.JSX.Element {
   const [updateApkVersion, setUpdateApkVersion] = useState<string | null>(null);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [updateError, setUpdateError] = useState<string | null>(null);
-  const [installerSource, setInstallerSource] = useState<string | null>(null);
+  const [installerSource, setInstallerSource] = useState<string | null | undefined>(
+    undefined,
+  );
   const updateBusy = useRef(false);
   // In-app updates only work in Android native builds (GitHub APK +
   // system installer). Hidden in Expo Go and on iOS.
@@ -78,6 +80,7 @@ export default function Settings(): React.JSX.Element {
       setInstallerSource(await getInstallerPackage());
     })();
   }, [showUpdater]);
+  const installerKnown = installerSource !== undefined;
   const isPlayInstall = installerSource === "com.android.vending";
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
@@ -179,10 +182,24 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
+  const resetUpdate = (recheck: boolean) => {
+    setUpdateApkUri(null);
+    setUpdateApkVersion(null);
+    setUpdateInfo(null);
+    setUpdateError(null);
+    setUpdateProgress(0);
+    if (recheck) {
+      void checkUpdates();
+    } else {
+      setUpdatePhase("idle");
+    }
+  };
+
   const openInstaller = async () => {
     if (!updateApkUri) return;
     try {
       await installApk(updateApkUri);
+      setUpdatePhase("ready");
     } catch (e) {
       setUpdateError(e instanceof Error ? e.message : "Couldn't open installer");
       setUpdatePhase("error");
@@ -527,6 +544,13 @@ export default function Settings(): React.JSX.Element {
                 Installed from Google Play — updates come through the Play
                 Store.
               </Text>
+            ) : !installerKnown ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkFaint, fontSize: 14.5 }}
+              >
+                Checking installation source…
+              </Text>
             ) : (
               <>
             {updatePhase === "available" && updateInfo ? (
@@ -569,7 +593,8 @@ export default function Settings(): React.JSX.Element {
                 className="mb-3.5 ml-1"
                 style={{ color: palette.inkDim, fontSize: 14.5 }}
               >
-                Downloaded — finish in the installer. If you dismissed it:
+                Downloaded{updateApkVersion ? ` v${updateApkVersion}` : ""} — finish in the
+                installer. If you dismissed it:
               </Text>
             ) : null}
             {updatePhase === "error" && updateError ? (
@@ -594,18 +619,38 @@ export default function Settings(): React.JSX.Element {
                 </ButtonText>
               </Button>
             ) : updatePhase === "ready" || (updatePhase === "error" && updateApkUri) ? (
-              <Button
-                onPress={openInstaller}
-                className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
-                style={{ backgroundColor: palette.gold }}
-              >
-                <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
-                <ButtonText
-                  style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+              <>
+                <Button
+                  onPress={openInstaller}
+                  className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                  style={{ backgroundColor: palette.gold }}
                 >
-                  Open installer{updateApkVersion ? ` (v${updateApkVersion})` : ""}
-                </ButtonText>
-              </Button>
+                  <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
+                  <ButtonText
+                    style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                  >
+                    Open installer{updateApkVersion ? ` (v${updateApkVersion})` : ""}
+                  </ButtonText>
+                </Button>
+                <HStack className="mt-2 items-center justify-center gap-6">
+                  <Pressable
+                    onPress={() => resetUpdate(true)}
+                    hitSlop={10}
+                  >
+                    <Text style={{ color: palette.gold, fontSize: 14.5, textDecorationLine: "underline" }}>
+                      Check again
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => resetUpdate(false)}
+                    hitSlop={10}
+                  >
+                    <Text style={{ color: palette.inkFaint, fontSize: 14.5, textDecorationLine: "underline" }}>
+                      Discard download
+                    </Text>
+                  </Pressable>
+                </HStack>
+              </>
             ) : (
               <Button
                 onPress={checkUpdates}

@@ -8,7 +8,8 @@ import * as Application from "expo-application";
  * when neither is available.
  *
  * Release checklist (all three must move together): app.json `version`,
- * android versionName/versionCode, and the v* git tag.
+ * android versionName/versionCode, and the v* git tag. versionCode MUST
+ * strictly increase or Android blocks the sideload as same-version.
  */
 export function appVersion(): string {
   return (
@@ -19,3 +20,14 @@ export function appVersion(): string {
 }
 
 export const APP_VERSION: string = appVersion();
+
+/** Native build number (Android versionCode); null when unknown. */
+export function appBuildNumber(): number | null {
+  const raw =
+    Application.nativeBuildVersion ??
+    Constants.expoConfig?.android?.versionCode;
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+export const APP_BUILD_NUMBER: number | null = appBuildNumber();
