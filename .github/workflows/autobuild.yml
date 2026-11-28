@@ -1,11 +1,17 @@
 name: autobuild
 
-# Builds a debuggable APK on every push to main and every PR
-# (plus manual runs). Debug-signed via the tracked debug.keystore, so it
-# installs with plain `adb install` — no apksigner step needed.
+# Debug APK on every push to main and every PR (plus manual runs).
+# Release AAB on version tags (v*). Debug-signed via the tracked
+# debug.keystore, so both install with plain `adb install`.
 # Uses the tracked android/ project directly with Gradle — no prebuild,
-# so the custom widget files are never wiped. APK is enough for sideload
-# testing; store releases still go through EAS/Play.
+# so the custom widget files are never wiped. Store uploads still need a
+# real upload key (release currently reuses the debug keystore).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
 on:
   push:
     branches: [main]
@@ -14,6 +20,7 @@ on:
 
 jobs:
   android-apk:
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,4 +56,41 @@ jobs:
         with:
           name: daily-gita-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  # Release (optimized, no dev server) bundle for store-track testing.
+  # Fires when you push a version tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
+  android-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android SDK packages
+        run: |
+          export SDMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDMGR" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "platform-tools"
+          yes | "$SDMGR" --licenses > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release bundle
+        run: cd android && ./gradlew bundleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daily-gita-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
