@@ -23,8 +23,8 @@ name: ci
 #   existing install on the old key with no migration path.
 #   For the in-app updater to see a release it must be public (not a
 #   draft), not a prerelease, and carry an .apk asset. The workflow tags
-#   the APK app-release-vc<N>.apk from versionCode; the updater refuses
-#   anything else (plain names bypass the installability gate).
+#   the APK app-release-vc<N>.apk from versionCode; anything else
+#   (including a plain app-release.apk) is rejected as non-installable.
 on:
   push:
     branches: [main]

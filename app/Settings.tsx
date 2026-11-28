@@ -203,19 +203,37 @@ export default function Settings(): React.JSX.Element {
     abortRef.current = ctrl;
     setUpdatePhase("checking");
     setUpdateError(null);
-    // Drop any previously downloaded APK (file included): retrying after
-    // a failed download must never install a stale version.
-    setUpdateApkUri(null);
-    setUpdateApkVersion(null);
-    void clearCachedApk();
+    // NOTE: a previously downloaded APK is kept until the re-check
+    // resolves — a failed check must not destroy a usable download.
+    // A stale *version* is only replaced when a newer one is confirmed.
+    const cachedUri = updateApkUri;
+    const cachedVersion = updateApkVersion;
     try {
       const r = await checkForUpdate({ signal: ctrl.signal });
       if (ctrl.signal.aborted || !isCurrentOp(op)) return;
       if (r.status === "latest") {
+        // Installed build is current: any cached APK is dead weight.
+        if (cachedUri) {
+          setUpdateApkUri(null);
+          setUpdateApkVersion(null);
+          void clearCachedApk();
+        }
+        setUpdateInfo(null);
         setUpdatePhase("latest");
       } else if (r.status === "available") {
-        setUpdateInfo(r.info);
-        setUpdatePhase("available");
+        if (cachedUri && cachedVersion === r.info.version) {
+          // Same version already downloaded — skip re-downloading.
+          setUpdateInfo(r.info);
+          setUpdatePhase("ready");
+        } else {
+          if (cachedUri) {
+            setUpdateApkUri(null);
+            setUpdateApkVersion(null);
+            void clearCachedApk();
+          }
+          setUpdateInfo(r.info);
+          setUpdatePhase("available");
+        }
       } else {
         setUpdateError(r.message);
         setUpdatePhase("error");
@@ -254,6 +272,9 @@ export default function Settings(): React.JSX.Element {
     setUpdatePhase("downloading");
     setUpdateProgress(0);
     setUpdateError(null);
+    // Fresh download: drop any leftover file first so a resume never
+    // stitches onto a stale partial APK.
+    void clearCachedApk();
     try {
       const dl = beginDownload(updateInfo.apkUrl, (written, total) => {
         setUpdateProgress(
@@ -282,15 +303,18 @@ export default function Settings(): React.JSX.Element {
 
   const resetUpdate = (recheck: boolean) => {
     if (updateBusy.current) return;
-    setUpdateApkUri(null);
-    setUpdateApkVersion(null);
-    setUpdateInfo(null);
-    setUpdateError(null);
-    setUpdateProgress(0);
-    void clearCachedApk();
     if (recheck) {
+      // Keep any downloaded APK: checkUpdates preserves it on failure and
+      // reuses it when the same version is confirmed again.
+      setUpdateError(null);
       void checkUpdates();
     } else {
+      setUpdateApkUri(null);
+      setUpdateApkVersion(null);
+      setUpdateInfo(null);
+      setUpdateError(null);
+      setUpdateProgress(0);
+      void clearCachedApk();
       setUpdatePhase("idle");
     }
   };
