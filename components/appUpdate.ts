@@ -1,0 +1,143 @@
+import Constants from "expo-constants";
+import * as Application from "expo-application";
+import {
+  cacheDirectory,
+  createDownloadResumable,
+  getContentUriAsync,
+} from "expo-file-system/legacy";
+import { startActivityAsync } from "expo-intent-launcher";
+import { APP_VERSION } from "./version";
+
+const OWNER = "vsreddyh";
+const REPO = "Daily_Gita";
+const API_URL = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
+
+export interface UpdateInfo {
+  version: string;
+  apkUrl: string;
+  notes: string;
+}
+
+export type UpdateCheck =
+  | { status: "latest" }
+  | { status: "available"; info: UpdateInfo }
+  | { status: "error"; message: string };
+
+function parseVersion(v: string): number[] {
+  return v
+    .replace(/^[vV]/, "")
+    .split(".")
+    .map((part) => {
+      const n = Number(part.replace(/[^0-9]/g, ""));
+      return Number.isInteger(n) ? n : 0;
+    });
+}
+
+/** Numeric per-segment compare: -1 if a<b, 0 if equal, 1 if a>b. */
+export function compareVersions(a: string, b: string): number {
+  const pa = parseVersion(a);
+  const pb = parseVersion(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x < y) return -1;
+    if (x > y) return 1;
+  }
+  return 0;
+}
+
+export function currentVersion(): string {
+  return (
+    Application.nativeApplicationVersion ??
+    Constants.expoConfig?.version ??
+    APP_VERSION
+  );
+}
+
+export async function checkForUpdate(): Promise<UpdateCheck> {
+  try {
+    const res = await fetch(API_URL, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!res.ok) {
+      return { status: "error", message: `GitHub API ${res.status}` };
+    }
+    const json = (await res.json()) as {
+      tag_name?: unknown;
+      body?: unknown;
+      assets?: unknown;
+    };
+    const tagRaw = json.tag_name;
+    const tag =
+      typeof tagRaw === "string" || typeof tagRaw === "number"
+        ? String(tagRaw).replace(/^[vV]/, "")
+        : "";
+    const assets = Array.isArray(json.assets) ? json.assets : [];
+    const apk = assets.find((a) => {
+      if (typeof a !== "object" || a === null) return false;
+      const rec = a as { name?: unknown; browser_download_url?: unknown };
+      return (
+        typeof rec.name === "string" &&
+        /app-release\.apk$/i.test(rec.name) &&
+        typeof rec.browser_download_url === "string"
+      );
+    }) as { browser_download_url: string } | undefined;
+    if (!tag || !apk) {
+      return { status: "error", message: "No APK in latest release" };
+    }
+    if (compareVersions(tag, currentVersion()) <= 0) {
+      return { status: "latest" };
+    }
+    return {
+      status: "available",
+      info: {
+        version: tag,
+        apkUrl: apk.browser_download_url,
+        notes: typeof json.body === "string" ? json.body : "",
+      },
+    };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof Error ? e.message : "Check failed",
+    };
+  }
+}
+
+export async function downloadApk(
+  apkUrl: string,
+  onProgress: (written: number, total: number) => void,
+): Promise<string> {
+  if (!cacheDirectory) {
+    throw new Error("No cache directory available");
+  }
+  const dest = `${cacheDirectory}gita-update.apk`;
+  const task = createDownloadResumable(apkUrl, dest, {}, (p) => {
+    onProgress(p.totalBytesWritten, p.totalBytesExpectedToWrite);
+  });
+  const result = await task.downloadAsync();
+  if (!result || result.status !== 200) {
+    throw new Error(`Download failed (${result?.status ?? "?"})`);
+  }
+  return result.uri;
+}
+
+export async function installApk(apkUri: string): Promise<void> {
+  const contentUri = await getContentUriAsync(apkUri);
+  // FLAG_GRANT_READ_URI_PERMISSION so the system installer can read it.
+  await startActivityAsync("android.intent.action.VIEW", {
+    data: contentUri,
+    flags: 1,
+    type: "application/vnd.android.package-archive",
+  });
+}
+
+export async function downloadAndInstall(
+  apkUrl: string,
+  onProgress: (written: number, total: number) => void,
+): Promise<string> {
+  const uri = await downloadApk(apkUrl, onProgress);
+  await installApk(uri);
+  return uri;
+}
