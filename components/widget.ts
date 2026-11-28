@@ -7,7 +7,7 @@ const WidgetModule = (
   | {
       updateWidget: (shloka: string, reference: string) => Promise<void>;
       requestPin: () => Promise<boolean>;
-      getInstallerPackage: () => Promise<string | null>;
+      getInstallerPackage: () => Promise<string | null | undefined>;
     }
   | undefined;
 
@@ -49,13 +49,17 @@ export async function requestWidgetPin(): Promise<boolean | null> {
   }
 }
 
-/** Installer package name, or null when unknown. See WidgetModule native. */
-export async function getInstallerPackage(): Promise<string | null> {
+/**
+ * Installer package name (e.g. "com.android.vending"), null when the
+ * platform reports none (typical adb sideload), undefined when the lookup
+ * itself fails. Callers must NOT treat failure as sideload.
+ */
+export async function getInstallerPackage(): Promise<string | null | undefined> {
   try {
-    if (!WidgetModule) return null;
-    return await WidgetModule.getInstallerPackage();
+    if (!WidgetModule) return undefined;
+    return (await WidgetModule.getInstallerPackage()) ?? null;
   } catch (e) {
     console.log("[widget] installer lookup failed", e);
-    return null;
+    return undefined;
   }
 }

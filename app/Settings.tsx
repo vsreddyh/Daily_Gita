@@ -25,10 +25,10 @@ import {
   scheduleTestNotification,
 } from "../components/notifications";
 import {
+  beginDownload,
   checkForUpdate,
   clearCachedApk,
   currentVersion,
-  downloadApk,
   installApk,
   type UpdateInfo,
 } from "../components/appUpdate";
@@ -70,6 +70,8 @@ export default function Settings(): React.JSX.Element {
     undefined,
   );
   const updateBusy = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const dlRef = useRef<{ cancel: () => Promise<void> } | null>(null);
   // In-app updates only work in Android native builds (GitHub APK +
   // system installer). Hidden in Expo Go and on iOS.
   const showUpdater =
@@ -156,6 +158,9 @@ export default function Settings(): React.JSX.Element {
   const checkUpdates = async () => {
     if (updateBusy.current) return;
     updateBusy.current = true;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setUpdatePhase("checking");
     setUpdateError(null);
     // Drop any previously downloaded APK (file included): retrying after
@@ -164,7 +169,8 @@ export default function Settings(): React.JSX.Element {
     setUpdateApkVersion(null);
     void clearCachedApk();
     try {
-      const r = await checkForUpdate();
+      const r = await checkForUpdate({ signal: ctrl.signal });
+      if (ctrl.signal.aborted) return;
       if (r.status === "latest") {
         setUpdatePhase("latest");
       } else if (r.status === "available") {
@@ -174,9 +180,23 @@ export default function Settings(): React.JSX.Element {
         setUpdateError(r.message);
         setUpdatePhase("error");
       }
+    } catch (e) {
+      if (ctrl.signal.aborted) return;
+      setUpdateError(e instanceof Error ? e.message : "Check failed");
+      setUpdatePhase("error");
     } finally {
       updateBusy.current = false;
     }
+  };
+
+  const cancelUpdate = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    dlRef.current?.cancel().catch(() => {});
+    dlRef.current = null;
+    setUpdateProgress(0);
+    setUpdateError(null);
+    setUpdatePhase("idle");
   };
 
   const downloadUpdate = async () => {
@@ -186,20 +206,30 @@ export default function Settings(): React.JSX.Element {
     setUpdateProgress(0);
     setUpdateError(null);
     try {
-      const uri = await downloadApk(updateInfo.apkUrl, (written, total) => {
+      const dl = beginDownload(updateInfo.apkUrl, (written, total) => {
         setUpdateProgress(
           total > 0 ? Math.round((written / total) * 100) : 0,
         );
       });
+      dlRef.current = dl;
+      const uri = await dl.done;
+      dlRef.current = null;
       setUpdateApkUri(uri);
       setUpdateApkVersion(updateInfo.version);
       await installApk(uri);
       setUpdatePhase("ready");
     } catch (e) {
-      // Keep any downloaded APK so the user can retry the installer
-      // without downloading again.
-      setUpdateError(e instanceof Error ? e.message : "Download failed");
-      setUpdatePhase("error");
+      // Keep any fully-downloaded APK so the user can retry the installer
+      // without downloading again. A user-cancelled download resets to idle.
+      if (e instanceof DOMException && e.name === "AbortError") {
+        setUpdateApkUri(null);
+        setUpdateApkVersion(null);
+        setUpdateProgress(0);
+        setUpdatePhase("idle");
+      } else {
+        setUpdateError(e instanceof Error ? e.message : "Download failed");
+        setUpdatePhase("error");
+      }
     } finally {
       updateBusy.current = false;
     }
@@ -679,6 +709,7 @@ export default function Settings(): React.JSX.Element {
                 </HStack>
               </>
             ) : (
+              <>
               <Button
                 onPress={checkUpdates}
                 isDisabled={updatePhase === "checking" || updatePhase === "downloading"}
@@ -696,6 +727,19 @@ export default function Settings(): React.JSX.Element {
                       : "Check for updates"}
                 </ButtonText>
               </Button>
+                {updatePhase === "checking" ||
+                updatePhase === "downloading" ? (
+                  <Pressable
+                    onPress={cancelUpdate}
+                    hitSlop={10}
+                    className="mt-2 items-center py-2"
+                  >
+                    <Text style={{ color: palette.inkFaint, fontSize: 14.5, textDecorationLine: "underline" }}>
+                      Cancel
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </>
             )}
               </>
             )}

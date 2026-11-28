@@ -50,10 +50,13 @@ export function currentVersion(): string {
   return APP_VERSION;
 }
 
-export async function checkForUpdate(): Promise<UpdateCheck> {
+export async function checkForUpdate(
+  init?: { signal?: AbortSignal },
+): Promise<UpdateCheck> {
   try {
     const res = await fetch(API_URL, {
       headers: { Accept: "application/vnd.github+json" },
+      signal: init?.signal,
     });
     if (!res.ok) {
       return { status: "error", message: `GitHub API ${res.status}` };
@@ -91,7 +94,7 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       }
     }
     const apk = apkAssets.find((a) =>
-      /app-release(-vc\d+)?\.apk$/i.test(a.name),
+      /^app-release-vc\d+\.apk$/i.test(a.name),
     );
     if (!tag) {
       return { status: "error", message: "No tag in latest release" };
@@ -100,12 +103,12 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
     if (!tagNewer) {
       return { status: "latest" };
     }
-    // Only the versioned asset is installable-gated. Anything else is a
-    // packaging mistake — surface it instead of downloading a random APK.
+    // Only a versioned asset is gated. Anything else is a packaging
+    // mistake — surface it instead of downloading whatever .apk exists.
     if (!apk) {
       return {
         status: "error",
-        message: `Release v${tag} has no installable APK (expected app-release[-vcN].apk)`,
+        message: `Release v${tag} has no installable APK (expected app-release-vcN.apk)`,
       };
     }
     // app-release-vc<N>.apk requires versionCode >= N. A tag bump without
@@ -151,22 +154,46 @@ export async function clearCachedApk(): Promise<void> {
   }
 }
 
-export async function downloadApk(
+export interface DownloadHandle {
+  done: Promise<string>;
+  cancel: () => Promise<void>;
+}
+
+/** Cancellable download; use `cancel` for the UI Cancel path. */
+export function beginDownload(
   apkUrl: string,
   onProgress: (written: number, total: number) => void,
-): Promise<string> {
+): DownloadHandle {
   if (!cacheDirectory) {
-    throw new Error("No cache directory available");
+    return {
+      done: Promise.reject(new Error("No cache directory available")),
+      cancel: () => Promise.resolve(),
+    };
   }
   const dest = `${cacheDirectory}gita-update.apk`;
   const task = createDownloadResumable(apkUrl, dest, {}, (p) => {
     onProgress(p.totalBytesWritten, p.totalBytesExpectedToWrite);
   });
-  const result = await task.downloadAsync();
-  if (!result || result.status !== 200) {
-    throw new Error(`Download failed (${result?.status ?? "?"})`);
-  }
-  return result.uri;
+  const done = task.downloadAsync().then((result) => {
+    if (!result || result.status !== 200) {
+      throw new Error(`Download failed (${result?.status ?? "?"})`);
+    }
+    return result.uri;
+  });
+  // Swallow late rejections after a user cancel so they never surface
+  // as unhandled errors.
+  done.catch(() => {});
+  return {
+    done,
+    cancel: () => task.cancelAsync().catch(() => {}),
+  };
+}
+
+export async function downloadApk(
+  apkUrl: string,
+  onProgress: (written: number, total: number) => void,
+): Promise<string> {
+  return beginDownload(apkUrl, onProgress).done;
 }
 
 export async function installApk(apkUri: string): Promise<void> {
@@ -177,13 +204,4 @@ export async function installApk(apkUri: string): Promise<void> {
     flags: 1,
     type: "application/vnd.android.package-archive",
   });
-}
-
-export async function downloadAndInstall(
-  apkUrl: string,
-  onProgress: (written: number, total: number) => void,
-): Promise<string> {
-  const uri = await downloadApk(apkUrl, onProgress);
-  await installApk(uri);
-  return uri;
 }
