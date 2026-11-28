@@ -1,17 +1,12 @@
 name: autobuild
 
 # Debug APK on every push to main and every PR (plus manual runs).
-# Release AAB on version tags (v*). Debug-signed via the tracked
-# debug.keystore, so both install with plain `adb install`.
+# Release AAB + APK on version tags (v*). Both are debug-signed via the
+# tracked debug.keystore, so the APKs install with plain `adb install`
+# (the AAB is for local bundletool validation only — not for Play upload
+# until a real upload key via secrets is wired).
 # Uses the tracked android/ project directly with Gradle — no prebuild,
-# so the custom widget files are never wiped. Store uploads still need a
-# real upload key (release currently reuses the debug keystore).
-on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
-  workflow_dispatch:
+# so the custom widget files are never wiped.
 on:
   push:
     branches: [main]
@@ -59,8 +54,11 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-  # Release (optimized, no dev server) bundle for store-track testing.
+  # Release (optimized, no dev server) artifacts for local validation.
   # Fires when you push a version tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
+  # The APK sideloads with plain `adb install`; the AAB is validated with
+  # `bundletool build-apks` / Play internal sharing — neither is
+  # store-uploadable until a real upload key via secrets is wired.
   android-release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -87,11 +85,17 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build release bundle
-        run: cd android && ./gradlew bundleRelease --no-daemon
+      - name: Build release bundle and APK
+        run: cd android && ./gradlew bundleRelease assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: daily-gita-release-aab
           path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daily-gita-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
