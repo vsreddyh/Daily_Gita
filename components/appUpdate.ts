@@ -90,15 +90,27 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
         });
       }
     }
-    const apk =
-      apkAssets.find((a) => /app-release(-vc\d+)?\.apk$/i.test(a.name)) ??
-      apkAssets[0];
-    if (!tag || !apk) {
-      return { status: "error", message: "No APK in latest release" };
+    const apk = apkAssets.find((a) =>
+      /app-release(-vc\d+)?\.apk$/i.test(a.name),
+    );
+    if (!tag) {
+      return { status: "error", message: "No tag in latest release" };
     }
-    // Optional per-asset gate: app-release-vc<N>.apk requires
-    // versionCode >= N. Without it, a tag-only bump downloads an APK
-    // Android will refuse to install over the current build.
+    const tagNewer = compareVersions(tag, currentVersion()) > 0;
+    if (!tagNewer) {
+      return { status: "latest" };
+    }
+    // Only the versioned asset is installable-gated. Anything else is a
+    // packaging mistake — surface it instead of downloading a random APK.
+    if (!apk) {
+      return {
+        status: "error",
+        message: `Release v${tag} has no installable APK (expected app-release[-vcN].apk)`,
+      };
+    }
+    // app-release-vc<N>.apk requires versionCode >= N. A tag bump without
+    // a versionCode bump is an operator error: report it instead of
+    // calling it "latest" or downloading an uninstallable APK.
     const vcMatch = /[-.]vc(\d+)\.apk$/i.exec(apk.name);
     const requiredVc = vcMatch ? Number(vcMatch[1]) : null;
     if (
@@ -106,10 +118,10 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       APP_BUILD_NUMBER !== null &&
       APP_BUILD_NUMBER >= requiredVc
     ) {
-      return { status: "latest" };
-    }
-    if (compareVersions(tag, currentVersion()) <= 0) {
-      return { status: "latest" };
+      return {
+        status: "error",
+        message: `Release v${tag} is misconfigured: versionCode was not increased (needs > ${APP_BUILD_NUMBER})`,
+      };
     }
     return {
       status: "available",

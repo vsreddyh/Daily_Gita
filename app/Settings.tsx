@@ -154,6 +154,8 @@ export default function Settings(): React.JSX.Element {
   };
 
   const checkUpdates = async () => {
+    if (updateBusy.current) return;
+    updateBusy.current = true;
     setUpdatePhase("checking");
     setUpdateError(null);
     // Drop any previously downloaded APK (file included): retrying after
@@ -161,15 +163,19 @@ export default function Settings(): React.JSX.Element {
     setUpdateApkUri(null);
     setUpdateApkVersion(null);
     void clearCachedApk();
-    const r = await checkForUpdate();
-    if (r.status === "latest") {
-      setUpdatePhase("latest");
-    } else if (r.status === "available") {
-      setUpdateInfo(r.info);
-      setUpdatePhase("available");
-    } else {
-      setUpdateError(r.message);
-      setUpdatePhase("error");
+    try {
+      const r = await checkForUpdate();
+      if (r.status === "latest") {
+        setUpdatePhase("latest");
+      } else if (r.status === "available") {
+        setUpdateInfo(r.info);
+        setUpdatePhase("available");
+      } else {
+        setUpdateError(r.message);
+        setUpdatePhase("error");
+      }
+    } finally {
+      updateBusy.current = false;
     }
   };
 
@@ -214,13 +220,16 @@ export default function Settings(): React.JSX.Element {
   };
 
   const openInstaller = async () => {
-    if (!updateApkUri) return;
+    if (!updateApkUri || updateBusy.current) return;
+    updateBusy.current = true;
     try {
       await installApk(updateApkUri);
       setUpdatePhase("ready");
     } catch (e) {
       setUpdateError(e instanceof Error ? e.message : "Couldn't open installer");
       setUpdatePhase("error");
+    } finally {
+      updateBusy.current = false;
     }
   };
 
