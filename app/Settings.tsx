@@ -286,7 +286,16 @@ export default function Settings(): React.JSX.Element {
         );
       });
       dlRef.current = dl;
-      const uri = await dl.done;
+      let uri: string;
+      try {
+        uri = await dl.done;
+      } catch (e) {
+        // The write itself failed: drop the partial file now — unlike an
+        // installer failure there is nothing usable to keep for a retry,
+        // and no other UI path reclaims it.
+        await clearCachedApk();
+        throw e;
+      }
       dlRef.current = null;
       if (!isCurrentOp(op)) return;
       setUpdateApkUri(uri);
