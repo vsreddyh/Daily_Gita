@@ -300,7 +300,7 @@ export default function Home(): React.JSX.Element {
 
       {error ? (
         <HStack
-          className="m-2.5 mx-5 items-center gap-2 rounded-xl border p-3"
+          className="mx-5 mt-2.5 items-center gap-2 rounded-xl border p-3"
           style={{
             backgroundColor: "rgba(228, 105, 94, 0.12)",
             borderColor: "rgba(228, 105, 94, 0.4)",
@@ -349,7 +349,7 @@ export default function Home(): React.JSX.Element {
           </Heading>
 
           <Card
-            className="mb-4 gap-0 rounded-[20px] border p-[22px]"
+            className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
             style={{
               backgroundColor: palette.card,
               borderColor: "rgba(183, 186, 0, 0.18)",
@@ -395,7 +395,7 @@ export default function Home(): React.JSX.Element {
           </Card>
 
           <Card
-            className="mb-4 gap-0 rounded-[20px] border p-[22px]"
+            className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
             style={{
               backgroundColor: palette.card,
               borderColor: "rgba(183, 186, 0, 0.18)",
@@ -425,7 +425,7 @@ export default function Home(): React.JSX.Element {
 
           {Object.entries(verse.engDict).length > 0 ? (
             <Card
-              className="mb-4 gap-0 rounded-[20px] border p-[22px]"
+              className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
               style={{
                 backgroundColor: palette.card,
                 borderColor: "rgba(183, 186, 0, 0.18)",

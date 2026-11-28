@@ -169,7 +169,7 @@ export default function Settings(): React.JSX.Element {
               <Radio
                 key={opt.value}
                 value={opt.value}
-                className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px]"
+                className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
                 style={{
                   backgroundColor: selected
                     ? palette.cardSoft
@@ -229,7 +229,7 @@ export default function Settings(): React.JSX.Element {
           A verse delivered to you — daily or every hour.
         </Text>
         <Card
-          className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px]"
+          className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
           style={{
             backgroundColor: palette.card,
             borderColor: "rgba(183, 186, 0, 0.18)",
@@ -306,7 +306,10 @@ export default function Settings(): React.JSX.Element {
                       onPress={() => changeHour(h)}
                       className="rounded-full border-[1.5px] px-3.5 py-2.5"
                       style={{
-                        borderColor: "rgba(183, 186, 0, 0.35)",
+                        borderColor:
+                          hour === h
+                            ? palette.gold
+                            : "rgba(183, 186, 0, 0.35)",
                         backgroundColor:
                           hour === h ? palette.gold : "transparent",
                       }}
@@ -382,7 +385,7 @@ export default function Settings(): React.JSX.Element {
           About
         </Text>
         <Card
-          className="flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px]"
+          className="flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
           style={{
             backgroundColor: palette.card,
             borderColor: "rgba(183, 186, 0, 0.18)",
