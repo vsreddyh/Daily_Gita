@@ -1,6 +1,7 @@
 name: autobuild
 
-# Builds a debuggable APK on every push to main (plus manual runs).
+# Builds a debuggable APK on every push to main and every PR
+# (plus manual runs).
 # Uses the tracked android/ project directly with Gradle — no prebuild,
 # so the custom widget files are never wiped. Unsigned debug build is
 # enough for sideload testing; store releases still go through EAS/Play.
@@ -8,11 +9,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - ".github/workflows/autobuild.yml"
-      - "android/**"
-      - "package.json"
-      - "package-lock.json"
   workflow_dispatch:
 
 jobs:
@@ -39,8 +35,8 @@ jobs:
       - name: Install Android SDK packages
         run: |
           export SDMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDMGR" "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
           yes | "$SDMGR" --licenses > /dev/null
-          "$SDMGR" "platforms;android-37" "build-tools;37.0.0" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
 
