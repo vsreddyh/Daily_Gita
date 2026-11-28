@@ -1,12 +1,15 @@
 name: autobuild
 
-# Builds a debuggable APK on every push to main (plus manual runs).
+# Builds a debuggable APK on every push to main and every PR
+# (plus manual runs). Debug-signed via the tracked debug.keystore, so it
+# installs with plain `adb install` — no apksigner step needed.
 # Uses the tracked android/ project directly with Gradle — no prebuild,
-# so the custom widget files are never wiped. Unsigned debug build is
-# enough for sideload testing; store releases still go through EAS/Play.
+# so the custom widget files are never wiped. APK is enough for sideload
+# testing; store releases still go through EAS/Play.
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -18,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
 
@@ -27,9 +30,15 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      # Runner images already ship an SDK; install exactly what RN 0.88
+      # needs (platform + build-tools + NDK from its version catalog).
+      # (android-actions/setup-android tries to install the obsolete
+      # `tools` package and fails, so it is deliberately not used.)
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+        run: |
+          export SDMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDMGR" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "platform-tools"
+          yes | "$SDMGR" --licenses > /dev/null
 
       - uses: gradle/actions/setup-gradle@v4
 
