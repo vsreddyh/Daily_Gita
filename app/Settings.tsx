@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, ScrollView } from "react-native";
-import Constants from "expo-constants";
+import Constants, { AppOwnership } from "expo-constants";
 import { VStack } from "../components/gluestack/vstack";
 import { HStack } from "../components/gluestack/hstack";
 import { Text } from "../components/gluestack/text";
@@ -64,7 +64,7 @@ export default function Settings(): React.JSX.Element {
   // In-app updates only work in Android native builds (GitHub APK +
   // system installer). Hidden in Expo Go and on iOS.
   const showUpdater =
-    Platform.OS === "android" && Constants.appOwnership !== "expo";
+    Platform.OS === "android" && Constants.appOwnership !== AppOwnership.Expo;
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
   // can't overwrite state after unmount.
