@@ -26,6 +26,7 @@ import {
 } from "../components/notifications";
 import {
   checkForUpdate,
+  clearCachedApk,
   currentVersion,
   downloadApk,
   installApk,
@@ -81,7 +82,22 @@ export default function Settings(): React.JSX.Element {
     })();
   }, [showUpdater]);
   const installerKnown = installerSource !== undefined;
-  const isPlayInstall = installerSource === "com.android.vending";
+  // Any known app-store installer (Play, Samsung, Amazon, Huawei, Xiaomi,
+  // Oppo, Vivo) means sideload updates don't apply. Unknown (null, e.g.
+  // adb installs) and package installers (browser/Files sideloads) keep
+  // the GitHub path.
+  const STORE_INSTALLERS = [
+    "com.android.vending",
+    "com.sec.android.app.samsungapps",
+    "com.amazon.venezia",
+    "com.huawei.appmarket",
+    "com.xiaomi.mipicks",
+    "com.oppo.market",
+    "com.vivo.appstore",
+  ] as const;
+  const isStoreInstall =
+    installerSource != null &&
+    (STORE_INSTALLERS as readonly string[]).includes(installerSource);
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
   // can't overwrite state after unmount.
@@ -140,10 +156,11 @@ export default function Settings(): React.JSX.Element {
   const checkUpdates = async () => {
     setUpdatePhase("checking");
     setUpdateError(null);
-    // Drop any previously downloaded APK: retrying after a failed
-    // download must never install a stale version.
+    // Drop any previously downloaded APK (file included): retrying after
+    // a failed download must never install a stale version.
     setUpdateApkUri(null);
     setUpdateApkVersion(null);
+    void clearCachedApk();
     const r = await checkForUpdate();
     if (r.status === "latest") {
       setUpdatePhase("latest");
@@ -188,6 +205,7 @@ export default function Settings(): React.JSX.Element {
     setUpdateInfo(null);
     setUpdateError(null);
     setUpdateProgress(0);
+    void clearCachedApk();
     if (recheck) {
       void checkUpdates();
     } else {
@@ -536,13 +554,13 @@ export default function Settings(): React.JSX.Element {
               Installed {currentVersion()} · updates come from GitHub
               releases. Sideloaded installs only.
             </Text>
-            {isPlayInstall ? (
+            {isStoreInstall ? (
               <Text
                 className="mb-3.5 ml-1"
                 style={{ color: palette.inkDim, fontSize: 14.5 }}
               >
-                Installed from Google Play — updates come through the Play
-                Store.
+                Installed from an app store — updates come through the
+                store app, not from here.
               </Text>
             ) : !installerKnown ? (
               <Text

@@ -2,6 +2,7 @@ import { APP_VERSION, APP_BUILD_NUMBER } from "./version";
 import {
   cacheDirectory,
   createDownloadResumable,
+  deleteAsync,
   getContentUriAsync,
 } from "expo-file-system/legacy";
 import { startActivityAsync } from "expo-intent-launcher";
@@ -123,6 +124,18 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
       status: "error",
       message: e instanceof Error ? e.message : "Check failed",
     };
+  }
+}
+
+/** Best-effort delete of a previously downloaded update APK. */
+export async function clearCachedApk(): Promise<void> {
+  try {
+    if (!cacheDirectory) return;
+    await deleteAsync(`${cacheDirectory}gita-update.apk`, {
+      idempotent: true,
+    });
+  } catch {
+    // Cache cleanup must never block the update flow.
   }
 }
 

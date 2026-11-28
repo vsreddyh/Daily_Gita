@@ -7,7 +7,8 @@ name: ci
 # - check: tsc + lint (gates). expo-doctor is advisory only — the
 #   non-CNG layout warning is expected (tracked android/ for the widget).
 # - android-apk: release APK on every push to main and every PR.
-#   Debug-signed via the tracked debug.keystore, so plain `adb install`.
+#   Debug-signed via the tracked debug.keystore, so `adb install -r`
+#   (-r is required when reinstalling over an existing install).
 #   (Not for Play upload until a real upload key via secrets is wired.)
 # - android-release: release AAB + APK on version tags (v*) and publishes
 #   a GitHub Release. Debug-signed: fine for local install and bundletool
@@ -18,9 +19,9 @@ name: ci
 #   Android blocks cross-signature updates and would strand every
 #   existing install on the old key with no migration path.
 #   For the in-app updater to see a release it must be public (not a
-#   draft), not a prerelease, and carry an .apk asset. Name release APKs
-#   app-release-vc<N>.apk (N = required versionCode) so the updater can
-#   refuse uninstallable downloads; plain app-release.apk skips the gate.
+#   draft), not a prerelease, and carry an .apk asset. The workflow tags
+#   the APK app-release-vc<N>.apk from versionCode so the updater can
+#   refuse uninstallable downloads.
 on:
   push:
     branches: [main]
@@ -113,6 +114,11 @@ jobs:
       - name: Build release bundle and APK
         run: cd android && ./gradlew bundleRelease assembleRelease --no-daemon
 
+      - name: Tag APK with versionCode for the in-app updater gate
+        run: |
+          VC=$(grep -oP 'versionCode \K\d+' android/app/build.gradle | head -n 1)
+          mv android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/app-release-vc${VC}.apk"
+
       - uses: actions/upload-artifact@v4
         with:
           name: daily-gita-release-aab
@@ -122,7 +128,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: daily-gita-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/release/app-release-vc*.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -130,5 +136,5 @@ jobs:
         with:
           files: |
             android/app/build/outputs/bundle/release/app-release.aab
-            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/apk/release/app-release-vc*.apk
           generate_release_notes: true

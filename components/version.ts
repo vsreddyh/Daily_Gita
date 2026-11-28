@@ -3,18 +3,19 @@ import * as Application from "expo-application";
 
 /**
  * Single source of truth for the app version, used for BOTH display and
- * update comparison so the two can never disagree. Prefers the native
- * build version; falls back to the bundled Expo config (dev) and "?" only
- * when neither is available.
+ * update comparison so the two can never disagree. Prefers the bundled
+ * Expo config (correct in Expo Go, dev, and release builds — the native
+ * build version reports the *host* version under Expo Go); falls back to
+ * the native build version, then "?" when neither is available.
  *
- * Release checklist (all three must move together): app.json `version`,
- * android versionName/versionCode, and the v* git tag. versionCode MUST
+ * Release checklist (all must move together): app.json `version`,
+ * android versionName/versionCode, v* git tag. versionCode MUST
  * strictly increase or Android blocks the sideload as same-version.
  */
 export function appVersion(): string {
   return (
-    Application.nativeApplicationVersion ??
     Constants.expoConfig?.version ??
+    Application.nativeApplicationVersion ??
     "?"
   );
 }
