@@ -1,21 +1,22 @@
 import type { ReactNode } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ScrollView } from "react-native";
+import { Box } from "./gluestack/box";
+import { HStack } from "./gluestack/hstack";
+import { Text } from "./gluestack/text";
+import { Pressable } from "./gluestack/pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { palette } from "./theme";
+import { fonts, palette } from "./theme";
 
 export function Screen({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <Box
+      className="flex-1"
+      style={{ backgroundColor: palette.bg, paddingTop: insets.top }}
+    >
       {children}
-    </View>
+    </Box>
   );
 }
 
@@ -29,20 +30,34 @@ export function TopBar({
   right?: ReactNode;
 }) {
   return (
-    <View style={styles.topbar}>
+    <HStack className="items-center gap-2.5 px-4 pb-1.5 pt-2.5">
       <Pressable
         onPress={onMenu}
         hitSlop={12}
-        style={styles.menuBtn}
         accessibilityLabel="Open menu"
+        className="h-11 w-11 items-center justify-center rounded-full"
+        style={{
+          backgroundColor: "rgba(183, 186, 0, 0.08)",
+          borderWidth: 1,
+          borderColor: "rgba(183, 186, 0, 0.25)",
+        }}
       >
         <Ionicons name="menu" size={30} color={palette.gold} />
       </Pressable>
-      <Text style={styles.topbarTitle} numberOfLines={1}>
+      <Text
+        className="flex-1"
+        numberOfLines={1}
+        style={{
+          fontFamily: fonts.display,
+          fontSize: 21,
+          color: palette.gold,
+          letterSpacing: 0.5,
+        }}
+      >
         {title}
       </Text>
-      <View style={styles.topbarRight}>{right}</View>
-    </View>
+      <Box className="w-11 items-end">{right}</Box>
+    </HStack>
   );
 }
 
@@ -59,8 +74,8 @@ export function IconButton({
     <Pressable
       onPress={onPress}
       hitSlop={10}
-      style={styles.iconBtn}
       accessibilityLabel={label}
+      className="h-11 w-11 items-center justify-center rounded-full"
     >
       <Ionicons name={name} size={26} color={palette.gold} />
     </Pressable>
@@ -69,69 +84,35 @@ export function IconButton({
 
 export function Ornament() {
   return (
-    <View style={styles.ornament}>
-      <View style={styles.ornamentLine} />
-      <Text style={styles.ornamentMark}>❋</Text>
-      <View style={styles.ornamentLine} />
-    </View>
+    <HStack className="my-[18px] items-center gap-3">
+      <Box
+        className="h-[1px] flex-1"
+        style={{ backgroundColor: palette.line }}
+      />
+      <Text style={{ color: palette.gold, fontSize: 15 }}>❋</Text>
+      <Box
+        className="h-[1px] flex-1"
+        style={{ backgroundColor: palette.line }}
+      />
+    </HStack>
   );
 }
 
 export function Eyebrow({ children }: { children: ReactNode }) {
-  return <Text style={styles.eyebrow}>{children}</Text>;
+  return (
+    <Text
+      style={{
+        color: palette.gold,
+        fontSize: 12,
+        letterSpacing: 3,
+        textTransform: "uppercase",
+        textAlign: "center",
+      }}
+    >
+      {children}
+    </Text>
+  );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: palette.bg },
-  topbar: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 10,
-  },
-  menuBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(183, 186, 0, 0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(183, 186, 0, 0.25)",
-  },
-  topbarTitle: {
-    flex: 1,
-    fontFamily: "Marcellus",
-    fontSize: 21,
-    color: palette.gold,
-    letterSpacing: 0.5,
-  },
-  topbarRight: { width: 44, alignItems: "flex-end" },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  ornament: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginVertical: 18,
-  },
-  ornamentLine: { flex: 1, height: 1, backgroundColor: palette.line },
-  ornamentMark: { color: palette.gold, fontSize: 15 },
-  eyebrow: {
-    color: palette.gold,
-    fontSize: 12,
-    letterSpacing: 3,
-    textTransform: "uppercase",
-    textAlign: "center",
-  },
-});
 
 export function ArticleScroll({ children }: { children: ReactNode }) {
   return (
@@ -144,7 +125,7 @@ export function ArticleScroll({ children }: { children: ReactNode }) {
   );
 }
 
-export const articleStyles = StyleSheet.create({
+export const articleStyles = {
   content: { paddingHorizontal: 24, paddingBottom: 48 },
   updated: {
     color: palette.inkFaint,
@@ -153,11 +134,11 @@ export const articleStyles = StyleSheet.create({
     textAlign: "center",
   },
   h2: {
-    fontFamily: "Marcellus",
+    fontFamily: fonts.display,
     color: palette.goldBright,
     fontSize: 19,
     marginTop: 20,
     marginBottom: 6,
   },
   p: { color: palette.ink, fontSize: 15.5, lineHeight: 25, marginBottom: 4 },
-});
+} as const;

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
+import { Alert, ScrollView } from "react-native";
+import { VStack } from "../components/gluestack/vstack";
+import { HStack } from "../components/gluestack/hstack";
+import { Text } from "../components/gluestack/text";
+import { Pressable } from "../components/gluestack/pressable";
+import { Card } from "../components/gluestack/card";
+import { Button, ButtonText } from "../components/gluestack/button";
+import { Switch } from "../components/gluestack/switch";
 import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from "react-native";
+  Radio,
+  RadioGroup,
+  RadioIndicator,
+} from "../components/gluestack/radio";
 import { useNavigation } from "expo-router";
 import { DrawerActions } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -21,7 +25,7 @@ import {
 } from "../components/notifications";
 import { isWidgetAvailable, requestWidgetPin } from "../components/widget";
 import { Screen, TopBar } from "../components/ui";
-import { palette } from "../components/theme";
+import { fonts, palette } from "../components/theme";
 
 const OPTIONS: { value: Language; label: string; native: string }[] = [
   { value: "en", label: "English", native: "Bhagavad Gita" },
@@ -139,60 +143,126 @@ export default function Settings(): React.JSX.Element {
         onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
       />
       <ScrollView
-        contentContainerStyle={styles.body}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.section}>Language</Text>
-        <Text style={styles.sectionHint}>
+        <Text
+          className="mb-1 ml-1"
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+        >
+          Language
+        </Text>
+        <Text
+          className="mb-3.5 ml-1"
+          style={{ color: palette.inkFaint, fontSize: 13.5 }}
+        >
           Shloka and translation follow this choice.
         </Text>
-        {OPTIONS.map((opt) => {
-          const selected = language === opt.value;
-          return (
-            <Pressable
-              key={opt.value}
-              onPress={() => setLanguage(opt.value)}
-              style={[styles.card, selected && styles.cardSelected]}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-            >
-              <View style={styles.cardText}>
-                <Text style={styles.native}>{opt.native}</Text>
-                <Text style={styles.label}>{opt.label}</Text>
-              </View>
-              <View
-                style={[styles.radio, selected && styles.radioSelected]}
+        <RadioGroup
+          value={language}
+          onChange={(v) => setLanguage(v as Language)}
+          className="gap-0"
+        >
+          {OPTIONS.map((opt) => {
+            const selected = language === opt.value;
+            return (
+              <Radio
+                key={opt.value}
+                value={opt.value}
+                className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+                style={{
+                  backgroundColor: selected
+                    ? palette.cardSoft
+                    : palette.card,
+                  borderColor: selected
+                    ? palette.gold
+                    : "rgba(183, 186, 0, 0.18)",
+                }}
               >
-                {selected ? (
-                  <Ionicons name="checkmark" size={16} color={palette.bgDeep} />
-                ) : null}
-              </View>
-            </Pressable>
-          );
-        })}
+                <VStack className="flex-1">
+                  <Text
+                    style={{
+                      fontFamily: fonts.shloka,
+                      color: palette.ink,
+                      fontSize: 20,
+                    }}
+                  >
+                    {opt.native}
+                  </Text>
+                  <Text
+                    className="mt-0.5"
+                    style={{ color: palette.inkDim, fontSize: 14 }}
+                  >
+                    {opt.label}
+                  </Text>
+                </VStack>
+                <RadioIndicator
+                  className="h-[26px] w-[26px] items-center justify-center rounded-full border-[1.5px] bg-transparent shadow-none dark:bg-transparent"
+                  style={
+                    selected
+                      ? {
+                          backgroundColor: palette.gold,
+                          borderColor: palette.gold,
+                        }
+                      : { borderColor: palette.inkFaint }
+                  }
+                >
+                  {selected ? (
+                    <Ionicons name="checkmark" size={16} color={palette.bgDeep} />
+                  ) : null}
+                </RadioIndicator>
+              </Radio>
+            );
+          })}
+        </RadioGroup>
 
-        <Text style={[styles.section, styles.aboutTitle]}>Notifications</Text>
-        <Text style={styles.sectionHint}>
+        <Text
+          className="mb-1 ml-1 mt-[26px]"
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+        >
+          Notifications
+        </Text>
+        <Text
+          className="mb-3.5 ml-1"
+          style={{ color: palette.inkFaint, fontSize: 13.5 }}
+        >
           A verse delivered to you — daily or every hour.
         </Text>
-        <View style={styles.card}>
-          <View style={styles.cardText}>
-            <Text style={styles.native}>Verse reminders</Text>
-            <Text style={styles.label}>
+        <Card
+          className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+          style={{
+            backgroundColor: palette.card,
+            borderColor: "rgba(183, 186, 0, 0.18)",
+          }}
+        >
+          <VStack className="flex-1">
+            <Text
+              style={{
+                fontFamily: fonts.shloka,
+                color: palette.ink,
+                fontSize: 20,
+              }}
+            >
+              Verse reminders
+            </Text>
+            <Text
+              className="mt-0.5"
+              style={{ color: palette.inkDim, fontSize: 14 }}
+            >
               {notifOn ? "On" : "Off"}
             </Text>
-          </View>
+          </VStack>
           <Switch
             value={notifOn}
             onValueChange={toggleNotif}
             trackColor={{ false: "#3A4A63", true: palette.gold }}
             thumbColor={palette.white}
           />
-        </View>
+        </Card>
 
         {notifOn ? (
           <>
-            <View style={styles.chipRow}>
+            <HStack className="mb-3 flex-wrap gap-2.5">
               {[
                 { value: "daily", label: "Daily" },
                 { value: "hourly", label: "Hourly" },
@@ -200,145 +270,149 @@ export default function Settings(): React.JSX.Element {
                 <Pressable
                   key={o.value}
                   onPress={() => changeFreq(o.value)}
-                  style={[styles.chip, freq === o.value && styles.chipActive]}
+                  className="rounded-full border-[1.5px] px-[18px] py-2.5"
+                  style={{
+                    borderColor:
+                      freq === o.value
+                        ? palette.gold
+                        : "rgba(183, 186, 0, 0.35)",
+                    backgroundColor:
+                      freq === o.value ? palette.gold : "transparent",
+                  }}
                 >
                   <Text
-                    style={[
-                      styles.chipText,
-                      freq === o.value && styles.chipTextActive,
-                    ]}
+                    style={{
+                      color:
+                        freq === o.value ? palette.bgDeep : palette.inkDim,
+                      fontSize: 14.5,
+                      fontWeight: "600",
+                    }}
                   >
                     {o.label}
                   </Text>
                 </Pressable>
               ))}
-            </View>
+            </HStack>
 
             {freq === "daily" ? (
               <>
-                <Text style={styles.sectionHint}>Time of day</Text>
-                <View style={styles.chipRow}>
+                <Text
+                  className="mb-3.5 ml-1"
+                  style={{ color: palette.inkFaint, fontSize: 13.5 }}
+                >
+                  Time of day
+                </Text>
+                <HStack className="mb-3 flex-wrap gap-2.5">
                   {TIMES.map((h) => (
                     <Pressable
                       key={h}
                       onPress={() => changeHour(h)}
-                      style={[
-                        styles.chip,
-                        styles.timeChip,
-                        hour === h && styles.chipActive,
-                      ]}
+                      className="rounded-full border-[1.5px] px-3.5 py-2.5"
+                      style={{
+                        borderColor:
+                          hour === h
+                            ? palette.gold
+                            : "rgba(183, 186, 0, 0.35)",
+                        backgroundColor:
+                          hour === h ? palette.gold : "transparent",
+                      }}
                     >
                       <Text
-                        style={[
-                          styles.chipText,
-                          hour === h && styles.chipTextActive,
-                        ]}
+                        style={{
+                          color:
+                            hour === h ? palette.bgDeep : palette.inkDim,
+                          fontSize: 14.5,
+                          fontWeight: "600",
+                        }}
                       >
                         {h < 12 ? `${h} AM` : h === 12 ? "12 PM" : `${h - 12} PM`}
                       </Text>
                     </Pressable>
                   ))}
-                </View>
+                </HStack>
               </>
             ) : (
-              <Text style={styles.sectionHint}>
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkFaint, fontSize: 13.5 }}
+              >
                 A verse every hour, rotating each day.
               </Text>
             )}
 
-            <Pressable style={styles.testBtn} onPress={sendTest}>
+            <Button
+              onPress={sendTest}
+              className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+              style={{ backgroundColor: palette.gold }}
+            >
               <Ionicons name="notifications-outline" size={18} color={palette.bgDeep} />
-              <Text style={styles.testText}>Send a test notification</Text>
-            </Pressable>
+              <ButtonText
+                style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+              >
+                Send a test notification
+              </ButtonText>
+            </Button>
           </>
         ) : null}
 
-        <Text style={[styles.section, styles.aboutTitle]}>Widget</Text>
-        <Text style={styles.sectionHint}>
+        <Text
+          className="mb-1 ml-1 mt-[26px]"
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+        >
+          Widget
+        </Text>
+        <Text
+          className="mb-3.5 ml-1"
+          style={{ color: palette.inkFaint, fontSize: 13.5 }}
+        >
           A verse on your home screen — tap refresh on the widget for a new
           random one.
         </Text>
-        <Pressable style={styles.testBtn} onPress={pinWidget}>
+        <Button
+          onPress={pinWidget}
+          className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+          style={{ backgroundColor: palette.gold }}
+        >
           <Ionicons name="add-circle-outline" size={18} color={palette.bgDeep} />
-          <Text style={styles.testText}>Add widget to home screen</Text>
-        </Pressable>
+          <ButtonText
+            style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+          >
+            Add widget to home screen
+          </ButtonText>
+        </Button>
 
-        <Text style={[styles.section, styles.aboutTitle]}>About</Text>
-        <View style={styles.card}>
-          <View style={styles.cardText}>
-            <Text style={styles.native}>Daily Gita</Text>
-            <Text style={styles.label}>Version 1.0.0 · offline first</Text>
-          </View>
-        </View>
+        <Text
+          className="mb-1 ml-1 mt-[26px]"
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+        >
+          About
+        </Text>
+        <Card
+          className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+          style={{
+            backgroundColor: palette.card,
+            borderColor: "rgba(183, 186, 0, 0.18)",
+          }}
+        >
+          <VStack className="flex-1">
+            <Text
+              style={{
+                fontFamily: fonts.shloka,
+                color: palette.ink,
+                fontSize: 20,
+              }}
+            >
+              Daily Gita
+            </Text>
+            <Text
+              className="mt-0.5"
+              style={{ color: palette.inkDim, fontSize: 14 }}
+            >
+              Version 1.1.0 · offline first
+            </Text>
+          </VStack>
+        </Card>
       </ScrollView>
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  body: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
-  section: {
-    fontFamily: "Marcellus",
-    color: palette.gold,
-    fontSize: 19,
-    marginBottom: 4,
-    marginLeft: 4,
-  },
-  aboutTitle: { marginTop: 26 },
-  sectionHint: { color: palette.inkFaint, fontSize: 13.5, marginBottom: 14, marginLeft: 4 },
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: palette.card,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: "rgba(183, 186, 0, 0.18)",
-    padding: 18,
-    marginBottom: 12,
-    gap: 12,
-  },
-  cardSelected: {
-    borderColor: palette.gold,
-    backgroundColor: palette.cardSoft,
-  },
-  cardText: { flex: 1 },
-  native: {
-    fontFamily: "TiroDevanagariSanskrit",
-    color: palette.ink,
-    fontSize: 20,
-  },
-  label: { color: palette.inkDim, fontSize: 14, marginTop: 2 },
-  radio: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    borderColor: palette.inkFaint,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  radioSelected: { backgroundColor: palette.gold, borderColor: palette.gold },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 12 },
-  chip: {
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: "rgba(183, 186, 0, 0.35)",
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-  },
-  timeChip: { paddingHorizontal: 14 },
-  chipActive: { backgroundColor: palette.gold, borderColor: palette.gold },
-  chipText: { color: palette.inkDim, fontSize: 14.5, fontWeight: "600" },
-  chipTextActive: { color: palette.bgDeep },
-  testBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: palette.gold,
-    borderRadius: 16,
-    paddingVertical: 14,
-    marginTop: 2,
-  },
-  testText: { color: palette.bgDeep, fontSize: 16, fontWeight: "700" },
-});

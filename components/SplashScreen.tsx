@@ -1,14 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Dimensions,
-  ImageSourcePropType,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { palette } from "./theme";
+import { Animated, Dimensions, ImageSourcePropType } from "react-native";
+import { Box } from "./gluestack/box";
+import { HStack } from "./gluestack/hstack";
+import { Text } from "./gluestack/text";
+import { Pressable } from "./gluestack/pressable";
+import { palette, fonts } from "./theme";
 
 const { width, height } = Dimensions.get("window");
 
@@ -84,79 +80,100 @@ export default function SplashScreen({ onDone }: Props) {
   }, [onDone]);
 
   return (
-    <Pressable style={styles.root} onPress={() => finish(onDone)}>
+    <Pressable
+      className="flex-1"
+      style={{ backgroundColor: palette.bgDeep }}
+      onPress={() => finish(onDone)}
+    >
       <Animated.Image
         source={require("../assets/images/BG.jpg") as ImageSourcePropType}
         resizeMode="cover"
-        style={[styles.bg, { opacity: bgOpacity }]}
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: undefined,
+          height: undefined,
+          opacity: bgOpacity,
+        }}
       />
-      <View style={styles.scrim} />
-      <Animated.View style={[styles.titleWrap, { opacity: titleOpacity }]}>
-        <Text style={styles.kicker}>श्रीमद्</Text>
-        <Text style={styles.title}>Bhagavad</Text>
-        <Text style={styles.title}>Gita</Text>
-        <View style={styles.rule}>
-          <View style={styles.ruleLine} />
-          <Text style={styles.ruleMark}>❋</Text>
-          <View style={styles.ruleLine} />
-        </View>
-        <Text style={styles.sub}>A verse a day</Text>
+      <Box
+        className="absolute bottom-0 left-0 right-0 top-0"
+        style={{ backgroundColor: "rgba(4, 18, 36, 0.45)" }}
+      />
+      <Animated.View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          paddingHorizontal: 32,
+          opacity: titleOpacity,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: height * 0.032,
+            color: palette.goldBright,
+            marginBottom: 10,
+          }}
+        >
+          श्रीमद्
+        </Text>
+        <Text
+          className="text-center"
+          style={{
+            fontFamily: fonts.display,
+            fontSize: height * 0.062,
+            lineHeight: height * 0.07,
+            color: palette.gold,
+            letterSpacing: 2,
+          }}
+        >
+          Bhagavad
+        </Text>
+        <Text
+          className="text-center"
+          style={{
+            fontFamily: fonts.display,
+            fontSize: height * 0.062,
+            lineHeight: height * 0.07,
+            color: palette.gold,
+            letterSpacing: 2,
+          }}
+        >
+          Gita
+        </Text>
+        <HStack className="mt-[22px] items-center gap-3">
+          <Box
+            className="h-[1px]"
+            style={{ width: width * 0.18, backgroundColor: palette.line }}
+          />
+          <Text style={{ color: palette.gold, fontSize: 16 }}>❋</Text>
+          <Box
+            className="h-[1px]"
+            style={{ width: width * 0.18, backgroundColor: palette.line }}
+          />
+        </HStack>
+        <Text
+          className="mt-3.5 uppercase"
+          style={{ fontSize: 15, letterSpacing: 4, color: palette.inkDim }}
+        >
+          A verse a day
+        </Text>
       </Animated.View>
-      <Animated.View style={[styles.veil, { opacity: veilOpacity }]} />
+      <Animated.View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: palette.bg,
+          opacity: veilOpacity,
+        }}
+      />
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: palette.bgDeep },
-  bg: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: undefined,
-    height: undefined,
-  },
-  scrim: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(4, 18, 36, 0.45)",
-  },
-  titleWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 32,
-  },
-  kicker: { fontSize: height * 0.032, color: palette.goldBright, marginBottom: 10 },
-  title: {
-    fontFamily: "Marcellus",
-    fontSize: height * 0.062,
-    lineHeight: height * 0.07,
-    color: palette.gold,
-    letterSpacing: 2,
-    textAlign: "center",
-  },
-  rule: { flexDirection: "row", alignItems: "center", marginTop: 22, gap: 12 },
-  ruleLine: { height: 1, width: width * 0.18, backgroundColor: palette.line },
-  ruleMark: { color: palette.gold, fontSize: 16 },
-  sub: {
-    marginTop: 14,
-    fontSize: 15,
-    letterSpacing: 4,
-    textTransform: "uppercase",
-    color: palette.inkDim,
-  },
-  veil: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: palette.bg,
-  },
-});

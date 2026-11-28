@@ -8,8 +8,9 @@ module.exports = [
   // Expo flat configs (may already register @typescript-eslint)
   ...toArray(expoFlat),
 
-  // Ignores
-  { ignores: ["dist/**", "build/**"] },
+  // Ignores (dist/build outputs + vendored gluestack-ui templates, which
+  // are third-party copy-paste code fixed to their own versions)
+  { ignores: ["dist/**", "build/**", "components/gluestack/**"] },
 
   // TS rules without redefining plugins
   {

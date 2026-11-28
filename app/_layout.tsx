@@ -1,7 +1,11 @@
 import { useEffect } from "react";
 import { Drawer } from "expo-router/drawer";
 import "./../assets/global.css";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Box } from "../components/gluestack/box";
+import { Text } from "../components/gluestack/text";
+import { Heading } from "../components/gluestack/heading";
+import { Pressable } from "../components/gluestack/pressable";
 import * as Font from "expo-font";
 import * as ExpoSplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
@@ -16,11 +20,11 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
   DrawerContentScrollView,
-  DrawerItem,
   type DrawerContentComponentProps,
 } from "expo-router/drawer";
 import { LanguageProvider } from "../components/LanguageContext";
-import { palette } from "../components/theme";
+import { GluestackUIProvider } from "../components/gluestack/gluestack-ui-provider";
+import { fonts, palette } from "../components/theme";
 
 ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -102,6 +106,7 @@ export default function RootLayout(): React.JSX.Element {
       <GestureHandlerRootView style={styles.root}>
         <StatusBar style="light" />
         <SafeAreaProvider>
+          <GluestackUIProvider mode="dark">
           <LanguageProvider>
             <Drawer
               screenOptions={{
@@ -127,6 +132,7 @@ export default function RootLayout(): React.JSX.Element {
               />
             </Drawer>
           </LanguageProvider>
+          </GluestackUIProvider>
         </SafeAreaProvider>
       </GestureHandlerRootView>
     </SQLiteProvider>
@@ -145,33 +151,64 @@ function CustomDrawerContent(
     name: string,
     label: string,
     icon: React.JSX.Element,
-  ) => (
-    <DrawerItem
-      key={name}
-      label={label}
-      focused={active === name}
-      icon={() => icon}
-      onPress={() => navigation.navigate(name)}
-      labelStyle={[
-        styles.itemLabel,
-        active === name && styles.itemLabelActive,
-      ]}
-      style={[styles.item, active === name && styles.itemActive]}
-    />
-  );
+  ) => {
+    const focused = active === name;
+    return (
+      <Pressable
+        key={name}
+        onPress={() => navigation.navigate(name)}
+        accessibilityRole="menuitem"
+        accessibilityState={{ selected: focused }}
+        className="mx-3 flex-row items-center gap-2 rounded-xl px-2 py-3"
+        style={focused ? { backgroundColor: palette.goldSoft } : undefined}
+      >
+        {icon}
+        <Text
+          className="ml-[-8px] flex-1"
+          style={{
+            color: focused ? palette.goldBright : palette.inkDim,
+            fontSize: 16,
+            fontWeight: focused ? "600" : "400",
+          }}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    );
+  };
 
   return (
     <DrawerContentScrollView
       {...props}
-      contentContainerStyle={styles.scrollContent}
-      style={styles.scroll}
+      contentContainerStyle={{ paddingTop: 0 }}
+      style={{ backgroundColor: palette.bgDeep }}
     >
-      <View style={styles.brand}>
-        <Text style={styles.brandKicker}>श्रीमद्</Text>
-        <Text style={styles.brandTitle}>Bhagavad Gita</Text>
-        <Text style={styles.brandSub}>A verse a day</Text>
-      </View>
-      <View style={styles.divider} />
+      <Box className="px-6 pb-5 pt-14">
+        <Text style={{ color: palette.goldBright, fontSize: 16, marginBottom: 4 }}>
+          श्रीमद्
+        </Text>
+        <Heading
+          style={{
+            fontFamily: fonts.display,
+            color: palette.gold,
+            fontSize: 32,
+            letterSpacing: 0.5,
+            fontWeight: "400",
+          }}
+        >
+          Bhagavad Gita
+        </Heading>
+        <Text
+          className="mt-2 uppercase"
+          style={{ color: palette.inkFaint, fontSize: 12, letterSpacing: 3 }}
+        >
+          A verse a day
+        </Text>
+      </Box>
+      <Box
+        className="mx-5 my-3 h-[1px]"
+        style={{ backgroundColor: "rgba(183, 186, 0, 0.16)" }}
+      />
 
       {item(
         "index",
@@ -189,8 +226,16 @@ function CustomDrawerContent(
         <Ionicons name="settings-outline" size={ICON} color={palette.gold} />,
       )}
 
-      <View style={styles.divider} />
-      <Text style={styles.groupLabel}>About</Text>
+      <Box
+        className="mx-5 my-3 h-[1px]"
+        style={{ backgroundColor: "rgba(183, 186, 0, 0.16)" }}
+      />
+      <Text
+        className="mb-0.5 ml-6 mt-1 uppercase"
+        style={{ color: palette.inkFaint, fontSize: 11, letterSpacing: 2.5 }}
+      >
+        About
+      </Text>
 
       {item(
         "TOS",
@@ -208,9 +253,11 @@ function CustomDrawerContent(
         <MaterialIcons name="feedback" size={ICON} color={palette.gold} />,
       )}
 
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>Daily Gita · v1.0.0</Text>
-      </View>
+      <Box className="ml-6 mt-7 pb-6">
+        <Text style={{ color: palette.inkFaint, fontSize: 12 }}>
+          Daily Gita · v1.1.0
+        </Text>
+      </Box>
     </DrawerContentScrollView>
   );
 }
