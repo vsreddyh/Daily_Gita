@@ -247,7 +247,7 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const cancelUpdate = () => {
+  const cancelUpdate = async () => {
     // Invalidate any in-flight op first so its late continuations are
     // ignored, then reset to idle synchronously.
     opRef.current += 1;
@@ -259,10 +259,12 @@ export default function Settings(): React.JSX.Element {
     dlRef.current = null;
     setUpdateApkUri(null);
     setUpdateApkVersion(null);
-    void clearCachedApk();
     setUpdateProgress(0);
     setUpdateError(null);
     setUpdatePhase("idle");
+    // Awaited: a subsequent download must not start writing until any
+    // leftover partial file from the cancelled run is gone.
+    await clearCachedApk();
   };
 
   const downloadUpdate = async () => {
@@ -272,9 +274,9 @@ export default function Settings(): React.JSX.Element {
     setUpdatePhase("downloading");
     setUpdateProgress(0);
     setUpdateError(null);
-    // Fresh download: drop any leftover file first so a resume never
-    // stitches onto a stale partial APK.
-    void clearCachedApk();
+    // Awaited: a fresh download must never start writing while a
+    // leftover partial from an earlier run is still being deleted.
+    await clearCachedApk();
     try {
       const dl = beginDownload(updateInfo.apkUrl, (written, total) => {
         setUpdateProgress(
@@ -301,7 +303,7 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const resetUpdate = (recheck: boolean) => {
+  const resetUpdate = async (recheck: boolean) => {
     if (updateBusy.current) return;
     if (recheck) {
       // Keep any downloaded APK: checkUpdates preserves it on failure and
@@ -314,7 +316,7 @@ export default function Settings(): React.JSX.Element {
       setUpdateInfo(null);
       setUpdateError(null);
       setUpdateProgress(0);
-      void clearCachedApk();
+      await clearCachedApk();
       setUpdatePhase("idle");
     }
   };
@@ -789,7 +791,7 @@ export default function Settings(): React.JSX.Element {
                 </Button>
                 <HStack className="mt-2 items-center justify-center gap-6">
                   <Pressable
-                    onPress={() => resetUpdate(true)}
+                    onPress={() => void resetUpdate(true)}
                     disabled={updateBusyUi}
                     hitSlop={10}
                   >
@@ -798,7 +800,7 @@ export default function Settings(): React.JSX.Element {
                     </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => resetUpdate(false)}
+                    onPress={() => void resetUpdate(false)}
                     disabled={updateBusyUi}
                     hitSlop={10}
                   >
@@ -830,7 +832,7 @@ export default function Settings(): React.JSX.Element {
                 {updatePhase === "checking" ||
                 updatePhase === "downloading" ? (
                   <Pressable
-                    onPress={cancelUpdate}
+                    onPress={() => void cancelUpdate()}
                     hitSlop={10}
                     className="mt-2 items-center py-2"
                   >
