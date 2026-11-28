@@ -30,12 +30,11 @@ import SplashScreen from "../components/SplashScreen";
 export default function Home(): React.JSX.Element {
   const navigation = useNavigation<NavigationProp>();
   const params = useLocalSearchParams<{ chapter?: string; verse?: string }>();
-  const { getVerseBySno, getSno, searchVerses, getTotalCount, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
+  const { getVerseBySno, getSno, searchVerses, getAdjacentSno, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
     useDB();
   const { language } = useLanguage();
 
   const [verse, setVerse] = useState<Verse | null>(null);
-  const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [splashDone, setSplashDone] = useState(false);
@@ -98,7 +97,6 @@ export default function Home(): React.JSX.Element {
         }
       }
       if (!cancelled) {
-        setTotal(await getTotalCount());
         const today = await getVerseOfDay();
         if (!cancelled) {
           if (today) {
@@ -121,11 +119,14 @@ export default function Home(): React.JSX.Element {
 
   const step = (dir: 1 | -1) => {
     if (!verse) return;
-    const link = dir === 1 ? verse.nextSno : verse.prevSno;
-    const fallback = verse.sno + dir;
-    const target =
-      Number.isInteger(link) && link !== verse.sno ? link : fallback;
-    void showVerse(total > 0 ? (target + total) % total : target);
+    void (async () => {
+      const target = await getAdjacentSno(verse.sno, dir);
+      if (target === null) {
+        setError("Verse not found.");
+        return;
+      }
+      await showVerse(target);
+    })();
   };
 
   const submitSearch = async () => {

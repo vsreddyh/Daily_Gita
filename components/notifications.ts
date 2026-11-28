@@ -55,18 +55,25 @@ export async function resyncNotifications(deps: NotifDeps): Promise<void> {
     await ensureChannel();
 
     if (freq === "hourly") {
-      const today = await deps.getVerseForDate(new Date());
-      if (!today) return;
-      const { title, body, data } = verseContent(today, lang);
-      await Notifications.scheduleNotificationAsync({
-        content: { title, body, data, sound: true },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-          seconds: 3600,
-          repeats: true,
-          channelId: CHANNEL_ID,
-        },
-      });
+      // One dated alarm per hour for the next 48h (under the 64-pending
+      // cap), each carrying its calendar day's verse so it truly rotates
+      // each day. Resync on app launch extends the window.
+      const start = new Date();
+      start.setMinutes(0, 0, 0);
+      for (let h = 1; h <= 48; h++) {
+        const at = new Date(start.getTime() + h * 3_600_000);
+        const v = await deps.getVerseForDate(at);
+        if (!v) continue;
+        const { title, body, data } = verseContent(v, lang);
+        await Notifications.scheduleNotificationAsync({
+          content: { title, body, data, sound: true },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: at,
+            channelId: CHANNEL_ID,
+          },
+        });
+      }
       return;
     }
 
@@ -94,7 +101,7 @@ export async function resyncNotifications(deps: NotifDeps): Promise<void> {
   }
 }
 
-/** One-off verse notification ~10s out, so the user can see/hear it now. */
+/** One-off verse notification ~15s out, so the user can see/hear it now. */
 export async function scheduleTestNotification(
   deps: NotifDeps,
 ): Promise<boolean> {

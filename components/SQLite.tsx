@@ -205,6 +205,33 @@ export function useDB() {
   const getVerseOfDay = async (): Promise<Verse | null> =>
     getVerseForDate(new Date());
 
+  /**
+   * Neighbour verse with wrap-around over the real sno list. `next`/`prev`
+   * columns already wrap, but fall back to positional wrap (over distinct
+   * sno, not COUNT(*), which counts duplicate rows) if a link is missing.
+   */
+  const getAdjacentSno = async (
+    sno: number,
+    dir: 1 | -1,
+  ): Promise<number | null> => {
+    const v = await getVerseBySno(sno);
+    if (!v) return null;
+    const link = dir === 1 ? v.nextSno : v.prevSno;
+    if (Number.isInteger(link) && link !== sno) {
+      const lv = await getVerseBySno(link);
+      if (lv) return link;
+    }
+    const rows = await db.getAllAsync<{ sno: string }>(
+      "SELECT sno FROM verses ORDER BY CAST(sno AS INTEGER);",
+    );
+    const snos = [...new Set(rows.map((r) => Number(r.sno)))].sort(
+      (a, b) => a - b,
+    );
+    const i = snos.indexOf(sno);
+    if (i === -1 || snos.length === 0) return null;
+    return snos[(i + dir + snos.length) % snos.length];
+  };
+
   const recordVisit = async (chapter: number, verse: number) => {
     try {
       const last = await db.getFirstAsync<{ chapter: string; verse: string }>(
@@ -295,5 +322,6 @@ export function useDB() {
     clearHistory,
     getSetting,
     setSetting,
+    getAdjacentSno,
   };
 }
