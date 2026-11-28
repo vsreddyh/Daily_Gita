@@ -1,12 +1,16 @@
-name: autobuild
+name: ci
 
-# Debug APK on every push to main and every PR (plus manual runs).
-# Release AAB + APK on version tags (v*). Both are debug-signed via the
-# tracked debug.keystore, so the APKs install with plain `adb install`
-# (the AAB is for local bundletool validation only — not for Play upload
-# until a real upload key via secrets is wired).
-# Uses the tracked android/ project directly with Gradle — no prebuild,
-# so the custom widget files are never wiped.
+# Single CI workflow: static checks, debug APK builds, and tagged
+# releases. Uses the tracked android/ project directly with Gradle —
+# no prebuild, so the custom widget files are never wiped.
+#
+# - check: tsc + lint (gates). expo-doctor is advisory only — the
+#   non-CNG layout warning is expected (tracked android/ for the widget).
+# - android-apk: debug APK on every push to main and every PR.
+#   Debug-signed via the tracked debug.keystore, so plain `adb install`.
+# - android-release: release AAB + APK on version tags (v*) and publishes
+#   a GitHub Release. Local validation only — not for Play upload until
+#   a real upload key via secrets is wired.
 on:
   push:
     branches: [main]
@@ -15,6 +19,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+      - run: npx -y expo-doctor
+        continue-on-error: true
+
   android-apk:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
@@ -54,11 +72,6 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-  # Release (optimized, no dev server) artifacts for local validation.
-  # Fires when you push a version tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
-  # The APK sideloads with plain `adb install`; the AAB is validated with
-  # `bundletool build-apks` / Play internal sharing — neither is
-  # store-uploadable until a real upload key via secrets is wired.
   android-release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
