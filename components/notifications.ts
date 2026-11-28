@@ -42,8 +42,9 @@ function langOf(value: string | null): Language {
 /**
  * Rebuilds the whole notification schedule from the stored preferences.
  * Daily = one dated notification per day for the next 14 days (each with
- * that day's verse). Hourly = one repeating hourly trigger. Safe to call on
- * every launch: old schedules are cancelled first.
+ * that day's verse). Hourly = one dated alarm per hour for the next 48h
+ * (each with its calendar day's verse, so it rotates daily). Safe to call
+ * on every launch: old schedules are cancelled first.
  */
 export async function resyncNotifications(deps: NotifDeps): Promise<void> {
   try {
