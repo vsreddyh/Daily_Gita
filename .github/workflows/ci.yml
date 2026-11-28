@@ -1,0 +1,124 @@
+name: ci
+
+# Single CI workflow: static checks, debug APK builds, and tagged
+# releases. Uses the tracked android/ project directly with Gradle —
+# no prebuild, so the custom widget files are never wiped.
+#
+# - check: tsc + lint (gates). expo-doctor is advisory only — the
+#   non-CNG layout warning is expected (tracked android/ for the widget).
+# - android-apk: debug APK on every push to main and every PR.
+#   Debug-signed via the tracked debug.keystore, so plain `adb install`.
+# - android-release: release AAB + APK on version tags (v*) and publishes
+#   a GitHub Release. Local validation only — not for Play upload until
+#   a real upload key via secrets is wired.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+      - run: npx -y expo-doctor
+        continue-on-error: true
+
+  android-apk:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Runner images already ship an SDK; install exactly what RN 0.88
+      # needs (platform + build-tools + NDK from its version catalog).
+      # (android-actions/setup-android tries to install the obsolete
+      # `tools` package and fails, so it is deliberately not used.)
+      - name: Install Android SDK packages
+        run: |
+          export SDMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDMGR" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "platform-tools"
+          yes | "$SDMGR" --licenses > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK
+        run: cd android && ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daily-gita-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  android-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android SDK packages
+        run: |
+          export SDMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDMGR" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "platform-tools"
+          yes | "$SDMGR" --licenses > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release bundle and APK
+        run: cd android && ./gradlew bundleRelease assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daily-gita-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daily-gita-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/apk/release/app-release.apk
+          generate_release_notes: true
