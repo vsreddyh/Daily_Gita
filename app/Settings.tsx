@@ -70,6 +70,7 @@ export default function Settings(): React.JSX.Element {
     undefined,
   );
   const updateBusy = useRef(false);
+  const [updateBusyUi, setUpdateBusyUi] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const dlRef = useRef<{ cancel: () => Promise<void> } | null>(null);
   // In-app updates only work in Android native builds (GitHub APK +
@@ -77,11 +78,39 @@ export default function Settings(): React.JSX.Element {
   const showUpdater =
     Platform.OS === "android" && Constants.appOwnership !== AppOwnership.Expo;
 
+  const setBusy = (v: boolean) => {
+    updateBusy.current = v;
+    setUpdateBusyUi(v);
+  };
+
+  const [installerTried, setInstallerTried] = useState(false);
+
+  const lookupInstaller = useCallback(async () => {
+    try {
+      setInstallerSource(await getInstallerPackage());
+    } catch {
+      setInstallerSource(undefined);
+    } finally {
+      setInstallerTried(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (!showUpdater) return;
+    let cancelled = false;
     void (async () => {
-      setInstallerSource(await getInstallerPackage());
+      try {
+        const src = await getInstallerPackage();
+        if (!cancelled) setInstallerSource(src);
+      } catch {
+        if (!cancelled) setInstallerSource(undefined);
+      } finally {
+        if (!cancelled) setInstallerTried(true);
+      }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [showUpdater]);
   const installerKnown = installerSource !== undefined;
   // Any known app-store installer (Play, Samsung, Amazon, Huawei, Xiaomi,
@@ -157,7 +186,7 @@ export default function Settings(): React.JSX.Element {
 
   const checkUpdates = async () => {
     if (updateBusy.current) return;
-    updateBusy.current = true;
+    setBusy(true);
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -185,7 +214,7 @@ export default function Settings(): React.JSX.Element {
       setUpdateError(e instanceof Error ? e.message : "Check failed");
       setUpdatePhase("error");
     } finally {
-      updateBusy.current = false;
+      setBusy(false);
     }
   };
 
@@ -194,6 +223,9 @@ export default function Settings(): React.JSX.Element {
     abortRef.current = null;
     dlRef.current?.cancel().catch(() => {});
     dlRef.current = null;
+    setUpdateApkUri(null);
+    setUpdateApkVersion(null);
+    void clearCachedApk();
     setUpdateProgress(0);
     setUpdateError(null);
     setUpdatePhase("idle");
@@ -201,7 +233,7 @@ export default function Settings(): React.JSX.Element {
 
   const downloadUpdate = async () => {
     if (!updateInfo || updateBusy.current) return;
-    updateBusy.current = true;
+    setBusy(true);
     setUpdatePhase("downloading");
     setUpdateProgress(0);
     setUpdateError(null);
@@ -231,11 +263,12 @@ export default function Settings(): React.JSX.Element {
         setUpdatePhase("error");
       }
     } finally {
-      updateBusy.current = false;
+      setBusy(false);
     }
   };
 
   const resetUpdate = (recheck: boolean) => {
+    if (updateBusy.current) return;
     setUpdateApkUri(null);
     setUpdateApkVersion(null);
     setUpdateInfo(null);
@@ -251,7 +284,7 @@ export default function Settings(): React.JSX.Element {
 
   const openInstaller = async () => {
     if (!updateApkUri || updateBusy.current) return;
-    updateBusy.current = true;
+    setBusy(true);
     try {
       await installApk(updateApkUri);
       setUpdatePhase("ready");
@@ -259,7 +292,7 @@ export default function Settings(): React.JSX.Element {
       setUpdateError(e instanceof Error ? e.message : "Couldn't open installer");
       setUpdatePhase("error");
     } finally {
-      updateBusy.current = false;
+      setBusy(false);
     }
   };
 
@@ -602,12 +635,33 @@ export default function Settings(): React.JSX.Element {
                 store app, not from here.
               </Text>
             ) : !installerKnown ? (
-              <Text
-                className="mb-3.5 ml-1"
-                style={{ color: palette.inkFaint, fontSize: 14.5 }}
-              >
-                Checking installation source…
-              </Text>
+              <>
+                <Text
+                  className="mb-3.5 ml-1"
+                  style={{ color: palette.inkFaint, fontSize: 14.5 }}
+                >
+                  {installerTried
+                    ? "Couldn't determine the installer — sideload updates are hidden until this succeeds."
+                    : "Checking installation source…"}
+                </Text>
+                {installerTried ? (
+                  <Button
+                    onPress={() => {
+                      setInstallerTried(false);
+                      void lookupInstaller();
+                    }}
+                    className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                    style={{ backgroundColor: palette.gold }}
+                  >
+                    <Ionicons name="refresh-outline" size={18} color={palette.bgDeep} />
+                    <ButtonText
+                      style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                    >
+                      Retry check
+                    </ButtonText>
+                  </Button>
+                ) : null}
+              </>
             ) : (
               <>
             {updatePhase === "available" && updateInfo ? (
@@ -679,6 +733,7 @@ export default function Settings(): React.JSX.Element {
               <>
                 <Button
                   onPress={openInstaller}
+                  isDisabled={updateBusyUi}
                   className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
                   style={{ backgroundColor: palette.gold }}
                 >
@@ -692,17 +747,19 @@ export default function Settings(): React.JSX.Element {
                 <HStack className="mt-2 items-center justify-center gap-6">
                   <Pressable
                     onPress={() => resetUpdate(true)}
+                    disabled={updateBusyUi}
                     hitSlop={10}
                   >
-                    <Text style={{ color: palette.gold, fontSize: 14.5, textDecorationLine: "underline" }}>
+                    <Text style={{ color: updateBusyUi ? palette.inkFaint : palette.gold, fontSize: 14.5, textDecorationLine: "underline" }}>
                       Check again
                     </Text>
                   </Pressable>
                   <Pressable
                     onPress={() => resetUpdate(false)}
+                    disabled={updateBusyUi}
                     hitSlop={10}
                   >
-                    <Text style={{ color: palette.inkFaint, fontSize: 14.5, textDecorationLine: "underline" }}>
+                    <Text style={{ color: updateBusyUi ? palette.inkFaint : palette.inkDim, fontSize: 14.5, textDecorationLine: "underline" }}>
                       Discard download
                     </Text>
                   </Pressable>

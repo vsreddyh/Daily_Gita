@@ -8,7 +8,8 @@ name: ci
 #   non-CNG layout warning is expected (tracked android/ for the widget).
 # - android-apk: release APK on every push to main and every PR.
 #   Debug-signed via the tracked debug.keystore, so `adb install -r`
-#   (-r is required when reinstalling over an existing install).
+#   (-r is required when reinstalling; must be over the same debug-key
+#   signature — Play-signed installs need uninstall first, losing data).
 #   (Not for Play upload until a real upload key via secrets is wired.)
 # - android-release: release AAB + APK on version tags (v*) and publishes
 #   a GitHub Release. Debug-signed: fine for local install and bundletool

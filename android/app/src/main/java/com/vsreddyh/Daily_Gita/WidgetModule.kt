@@ -56,8 +56,9 @@ class WidgetModule(reactContext: ReactApplicationContext) :
 
   /**
    * Installer (store) package that installed this app, e.g.
-   * "com.android.vending" for Google Play, null when unknown.
-   * Used to hide the sideload-only in-app updater on Play installs.
+   * "com.android.vending" for Google Play, null when the platform reports
+   * none (typical adb sideload). REJECTS on lookup failure — callers must
+   * not treat a failed lookup as sideload.
    */
   @ReactMethod
   fun getInstallerPackage(promise: Promise) {
@@ -73,7 +74,7 @@ class WidgetModule(reactContext: ReactApplicationContext) :
         }
       promise.resolve(installer)
     } catch (e: Exception) {
-      promise.resolve(null)
+      promise.reject("INSTALLER_LOOKUP_FAILED", e.message, e)
     }
   }
 }
