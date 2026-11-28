@@ -273,12 +273,12 @@ export default function Settings(): React.JSX.Element {
     if (!updateInfo) return;
     const op = beginOp();
     if (op === null) return;
-    setUpdatePhase("downloading");
     setUpdateProgress(0);
     setUpdateError(null);
     // Awaited: a fresh download must never start writing while a
     // leftover partial from an earlier run is still being deleted.
     await clearCachedApk();
+    if (!isCurrentOp(op)) return;
     try {
       const dl = beginDownload(updateInfo.apkUrl, (written, total) => {
         setUpdateProgress(
