@@ -71,6 +71,9 @@ export default function Settings(): React.JSX.Element {
   );
   const updateBusy = useRef(false);
   const [updateBusyUi, setUpdateBusyUi] = useState(false);
+  // Set when the user hits Cancel: in-flight check/download completions
+  // must not overwrite the idle state the UI already moved to.
+  const userCancelledRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const dlRef = useRef<{ cancel: () => Promise<void> } | null>(null);
   // In-app updates only work in Android native builds (GitHub APK +
@@ -113,22 +116,21 @@ export default function Settings(): React.JSX.Element {
     };
   }, [showUpdater]);
   const installerKnown = installerSource !== undefined;
-  // Any known app-store installer (Play, Samsung, Amazon, Huawei, Xiaomi,
-  // Oppo, Vivo) means sideload updates don't apply. Unknown (null, e.g.
-  // adb installs) and package installers (browser/Files sideloads) keep
-  // the GitHub path.
-  const STORE_INSTALLERS = [
-    "com.android.vending",
-    "com.sec.android.app.samsungapps",
-    "com.amazon.venezia",
-    "com.huawei.appmarket",
-    "com.xiaomi.mipicks",
-    "com.oppo.market",
-    "com.vivo.appstore",
-  ] as const;
-  const isStoreInstall =
-    installerSource != null &&
-    (STORE_INSTALLERS as readonly string[]).includes(installerSource);
+  // Fail closed: only explicit sideload paths get the GitHub Download
+  // button — adb installs (null installer) and the system package
+  // installers used by on-device sideloading. Anything else (Play and any
+  // other store, MDM, unknown source) gets the store message instead of
+  // a ~100 MB download that Android would refuse to install.
+  const SIDELOAD_INSTALLERS: readonly (string | null)[] = [
+    null, // adb install
+    "com.android.packageinstaller",
+    "com.google.android.packageinstaller",
+    "com.android.documentsui",
+    "com.google.android.documentsui",
+  ];
+  const isSideloadInstall =
+    installerKnown && SIDELOAD_INSTALLERS.includes(installerSource);
+  const isStoreInstall = installerKnown && !isSideloadInstall;
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
   // can't overwrite state after unmount.
@@ -187,6 +189,7 @@ export default function Settings(): React.JSX.Element {
   const checkUpdates = async () => {
     if (updateBusy.current) return;
     setBusy(true);
+    userCancelledRef.current = false;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -199,7 +202,7 @@ export default function Settings(): React.JSX.Element {
     void clearCachedApk();
     try {
       const r = await checkForUpdate({ signal: ctrl.signal });
-      if (ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted || userCancelledRef.current) return;
       if (r.status === "latest") {
         setUpdatePhase("latest");
       } else if (r.status === "available") {
@@ -210,7 +213,7 @@ export default function Settings(): React.JSX.Element {
         setUpdatePhase("error");
       }
     } catch (e) {
-      if (ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted || userCancelledRef.current) return;
       setUpdateError(e instanceof Error ? e.message : "Check failed");
       setUpdatePhase("error");
     } finally {
@@ -219,6 +222,7 @@ export default function Settings(): React.JSX.Element {
   };
 
   const cancelUpdate = () => {
+    userCancelledRef.current = true;
     abortRef.current?.abort();
     abortRef.current = null;
     dlRef.current?.cancel().catch(() => {});
@@ -229,11 +233,13 @@ export default function Settings(): React.JSX.Element {
     setUpdateProgress(0);
     setUpdateError(null);
     setUpdatePhase("idle");
+    setBusy(false);
   };
 
   const downloadUpdate = async () => {
     if (!updateInfo || updateBusy.current) return;
     setBusy(true);
+    userCancelledRef.current = false;
     setUpdatePhase("downloading");
     setUpdateProgress(0);
     setUpdateError(null);
@@ -246,22 +252,19 @@ export default function Settings(): React.JSX.Element {
       dlRef.current = dl;
       const uri = await dl.done;
       dlRef.current = null;
+      if (userCancelledRef.current) return;
       setUpdateApkUri(uri);
       setUpdateApkVersion(updateInfo.version);
       await installApk(uri);
       setUpdatePhase("ready");
     } catch (e) {
+      // A user-cancelled download was already reset to idle by
+      // cancelUpdate — never overwrite that with an error.
+      if (userCancelledRef.current) return;
       // Keep any fully-downloaded APK so the user can retry the installer
-      // without downloading again. A user-cancelled download resets to idle.
-      if (e instanceof DOMException && e.name === "AbortError") {
-        setUpdateApkUri(null);
-        setUpdateApkVersion(null);
-        setUpdateProgress(0);
-        setUpdatePhase("idle");
-      } else {
-        setUpdateError(e instanceof Error ? e.message : "Download failed");
-        setUpdatePhase("error");
-      }
+      // without downloading again.
+      setUpdateError(e instanceof Error ? e.message : "Download failed");
+      setUpdatePhase("error");
     } finally {
       setBusy(false);
     }

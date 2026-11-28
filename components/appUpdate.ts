@@ -103,8 +103,9 @@ export async function checkForUpdate(
     if (!tagNewer) {
       return { status: "latest" };
     }
-    // Only a versioned asset is gated. Anything else is a packaging
-    // mistake — surface it instead of downloading whatever .apk exists.
+    // Only a versioned asset is accepted. Anything else (plain names,
+    // stray APKs, AAB-only releases) is a packaging mistake — surface it
+    // instead of downloading whatever .apk exists.
     if (!apk) {
       return {
         status: "error",
@@ -116,6 +117,12 @@ export async function checkForUpdate(
     // calling it "latest" or downloading an uninstallable APK.
     const vcMatch = /[-.]vc(\d+)\.apk$/i.exec(apk.name);
     const requiredVc = vcMatch ? Number(vcMatch[1]) : null;
+    if (requiredVc !== null && APP_BUILD_NUMBER === null) {
+      return {
+        status: "error",
+        message: "Cannot verify installability: unknown local build number",
+      };
+    }
     if (
       requiredVc !== null &&
       APP_BUILD_NUMBER !== null &&
