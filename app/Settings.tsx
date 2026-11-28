@@ -195,7 +195,17 @@ export default function Settings(): React.JSX.Element {
                     {opt.label}
                   </Text>
                 </VStack>
-                <RadioIndicator className="h-[26px] w-[26px] items-center justify-center rounded-full border-[1.5px]">
+                <RadioIndicator
+                  className="h-[26px] w-[26px] items-center justify-center rounded-full border-[1.5px]"
+                  style={
+                    selected
+                      ? {
+                          backgroundColor: palette.gold,
+                          borderColor: palette.gold,
+                        }
+                      : { borderColor: palette.inkFaint }
+                  }
+                >
                   {selected ? (
                     <Ionicons name="checkmark" size={16} color={palette.bgDeep} />
                   ) : null}
