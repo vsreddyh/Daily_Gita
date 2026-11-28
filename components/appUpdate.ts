@@ -149,16 +149,35 @@ export async function checkForUpdate(
   }
 }
 
+/**
+ * Serializes every cache-file mutation — deletes and whole downloads, all
+ * targeting the single gita-update.apk path — so no delete can land
+ * mid-write regardless of how call sites await (or don't await) each
+ * other. Rejections never break the chain (callers still see their own).
+ */
+let cacheQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueCacheOp<T>(fn: () => Promise<T>): Promise<T> {
+  const result = cacheQueue.then(fn, fn);
+  cacheQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 /** Best-effort delete of a previously downloaded update APK. */
-export async function clearCachedApk(): Promise<void> {
-  try {
-    if (!cacheDirectory) return;
-    await deleteAsync(`${cacheDirectory}gita-update.apk`, {
-      idempotent: true,
-    });
-  } catch {
-    // Cache cleanup must never block the update flow.
-  }
+export function clearCachedApk(): Promise<void> {
+  return enqueueCacheOp(async () => {
+    try {
+      if (!cacheDirectory) return;
+      await deleteAsync(`${cacheDirectory}gita-update.apk`, {
+        idempotent: true,
+      });
+    } catch {
+      // Cache cleanup must never block the update flow.
+    }
+  });
 }
 
 export interface DownloadHandle {
@@ -181,7 +200,10 @@ export function beginDownload(
   const task = createDownloadResumable(apkUrl, dest, {}, (p) => {
     onProgress(p.totalBytesWritten, p.totalBytesExpectedToWrite);
   });
-  const done = task.downloadAsync().then((result) => {
+  let cancelled = false;
+  const done = enqueueCacheOp(async () => {
+    if (cancelled) throw new Error("Download cancelled");
+    const result = await task.downloadAsync();
     if (!result || result.status !== 200) {
       throw new Error(`Download failed (${result?.status ?? "?"})`);
     }
@@ -192,15 +214,15 @@ export function beginDownload(
   done.catch(() => {});
   return {
     done,
-    cancel: () => task.cancelAsync().catch(() => {}),
+    cancel: async () => {
+      cancelled = true;
+      try {
+        await task.cancelAsync();
+      } catch {
+        // Not started or already settled — the queued body sees the flag.
+      }
+    },
   };
-}
-
-export async function downloadApk(
-  apkUrl: string,
-  onProgress: (written: number, total: number) => void,
-): Promise<string> {
-  return beginDownload(apkUrl, onProgress).done;
 }
 
 export async function installApk(apkUri: string): Promise<void> {
