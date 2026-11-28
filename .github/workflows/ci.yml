@@ -14,6 +14,9 @@ name: ci
 #   validation, NOT for Play upload (also REQUEST_INSTALL_PACKAGES draws
 #   extra Play review). Release checklist — bump together or versions
 #   drift: app.json `version`, android versionName/versionCode, v* tag.
+#   Never rotate the signing key once sideload updates have shipped:
+#   Android blocks cross-signature updates and would strand every
+#   existing install on the old key with no migration path.
 on:
   push:
     branches: [main]
