@@ -19,6 +19,11 @@ export interface Verse {
   prevSno: number;
 }
 
+export interface VerseRef {
+  chapter: number;
+  verse: number;
+}
+
 export interface HistoryEntry {
   id: number;
   date: string;
@@ -131,8 +136,44 @@ export function useDB() {
     }
   };
 
-  const getTotalCount = async (): Promise<number> => {
+  /**
+   * Live suggestions for the search box. Understands "2" (whole chapter),
+   * "2." / "2.1" (chapter.verse prefix) and "2 11" (space as separator).
+   * Returns matches sorted numerically, capped at `limit`.
+   */
+  const searchVerses = async (
+    raw: string,
+    limit = 30,
+  ): Promise<{ results: VerseRef[]; hasMore: boolean }> => {
     try {
+      const q = raw.trim().replace(/\s+/g, ".");
+      if (!/^\d+(\.\d*)?$/.test(q)) return { results: [], hasMore: false };
+
+      let rows: { chapter: string; verse: string }[];
+      if (q.includes(".")) {
+        rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+          `SELECT chapter, verse FROM verses WHERE chapter_verse LIKE ? ESCAPE '\\'
+           ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
+          [q.replace(/%/g, "") + "%", limit + 1],
+        );
+      } else {
+        rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+          `SELECT chapter, verse FROM verses WHERE CAST(chapter AS INTEGER) = ?
+           ORDER BY CAST(verse AS INTEGER) LIMIT ?;`,
+          [Number(q), limit + 1],
+        );
+      }
+      const results = rows
+        .slice(0, limit)
+        .map((r) => ({ chapter: Number(r.chapter), verse: Number(r.verse) }));
+      return { results, hasMore: rows.length > limit };
+    } catch (error) {
+      console.error("Error searching verses:", error);
+      return { results: [], hasMore: false };
+    }
+  };
+
+  const getTotalCount = async (): Promise<number> => {    try {
       const row = await db.getFirstAsync<{ n: number }>(
         "SELECT COUNT(*) AS n FROM verses;",
       );
@@ -240,6 +281,7 @@ export function useDB() {
   return {
     getVerseBySno,
     getSno,
+    searchVerses,
     getTotalCount,
     getVerseOfDay,
     recordVisit,
