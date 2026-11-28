@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type TextInputInstance,
   View,
 } from "react-native";
 import { useLocalSearchParams, useNavigation } from "expo-router";
@@ -41,7 +42,7 @@ export default function Home(): React.JSX.Element {
   const [suggestions, setSuggestions] = useState<VerseRef[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [searching, setSearching] = useState(false);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const lastRecorded = useRef<number | null>(null);
   const initialized = useRef(false);
 

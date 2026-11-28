@@ -17,8 +17,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
   DrawerContentScrollView,
   DrawerItem,
-  DrawerContentComponentProps,
-} from "@react-navigation/drawer";
+  type DrawerContentComponentProps,
+} from "expo-router/drawer";
 import { LanguageProvider } from "../components/LanguageContext";
 import { palette } from "../components/theme";
 
