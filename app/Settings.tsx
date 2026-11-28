@@ -216,7 +216,8 @@ export default function Settings(): React.JSX.Element {
         if (cachedUri) {
           setUpdateApkUri(null);
           setUpdateApkVersion(null);
-          void clearCachedApk();
+          await clearCachedApk();
+          if (ctrl.signal.aborted || !isCurrentOp(op)) return;
         }
         setUpdateInfo(null);
         setUpdatePhase("latest");
@@ -229,7 +230,8 @@ export default function Settings(): React.JSX.Element {
           if (cachedUri) {
             setUpdateApkUri(null);
             setUpdateApkVersion(null);
-            void clearCachedApk();
+            await clearCachedApk();
+            if (ctrl.signal.aborted || !isCurrentOp(op)) return;
           }
           setUpdateInfo(r.info);
           setUpdatePhase("available");
