@@ -78,7 +78,7 @@ export default function Home(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
@@ -146,17 +146,15 @@ export default function Home(): React.JSX.Element {
   useEffect(() => {
     const q = query.trim();
     if (q === "") {
-      setSuggestions([]);
-      setHasMore(false);
-      setSearching(false);
       return;
     }
-    setSearching(true);
-    const t = setTimeout(async () => {
-      const { results, hasMore: more } = await searchVerses(q, 8);
-      setSuggestions(results);
-      setHasMore(more);
-      setSearching(false);
+    const t = setTimeout(() => {
+      void (async () => {
+        const { results, hasMore: more } = await searchVerses(q, 8);
+        setSuggestions(results);
+        setHasMore(more);
+        setSearching(false);
+      })();
     }, 150);
     return () => clearTimeout(t);
     // searchVerses is stable in practice (same db); including it would retrigger every render.
@@ -209,6 +207,13 @@ export default function Home(): React.JSX.Element {
           value={query}
           onChangeText={(text) => {
             setQuery(text);
+            if (text.trim() === "") {
+              setSuggestions([]);
+              setHasMore(false);
+              setSearching(false);
+            } else {
+              setSearching(true);
+            }
             if (error) setError(null);
           }}
           onSubmitEditing={submitSearch}
@@ -216,7 +221,15 @@ export default function Home(): React.JSX.Element {
           keyboardType="numbers-and-punctuation"
         />
         {query.length > 0 ? (
-          <Pressable onPress={() => setQuery("")} hitSlop={10}>
+          <Pressable
+            onPress={() => {
+              setQuery("");
+              setSuggestions([]);
+              setHasMore(false);
+              setSearching(false);
+            }}
+            hitSlop={10}
+          >
             <Ionicons name="close-circle" size={18} color={palette.inkFaint} />
           </Pressable>
         ) : null}

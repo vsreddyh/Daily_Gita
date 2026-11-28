@@ -31,7 +31,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       const saved = await getSetting("language");
       if (!cancelled && isLanguage(saved)) {
         setLanguageState(saved);

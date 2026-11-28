@@ -42,16 +42,17 @@ export default function RootLayout(): React.JSX.Element {
 
   useEffect(() => {
     Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldShowList: true,
-        shouldPlaySound: true,
-        shouldSetBadge: false,
-      }),
+      handleNotification: () =>
+        Promise.resolve({
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: true,
+          shouldSetBadge: false,
+        }),
     });
 
     let sub: Notifications.EventSubscription | undefined;
-    (async () => {
+    void (async () => {
       try {
         const last = await Notifications.getLastNotificationResponseAsync();
         if (last) {
@@ -73,11 +74,11 @@ export default function RootLayout(): React.JSX.Element {
   }, []);
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         await Font.loadAsync({
-          Marcellus: require("./../assets/fonts/Marcellus-Regular.ttf"),
-          TiroDevanagariSanskrit: require("./../assets/fonts/TiroDevanagariSanskrit-Regular.ttf"),
+          Marcellus: require("./../assets/fonts/Marcellus-Regular.ttf") as number,
+          TiroDevanagariSanskrit: require("./../assets/fonts/TiroDevanagariSanskrit-Regular.ttf") as number,
         });
         console.log("[fonts] custom fonts loaded");
       } catch (e) {
@@ -96,7 +97,7 @@ export default function RootLayout(): React.JSX.Element {
   return (
     <SQLiteProvider
       databaseName="gita.db"
-      assetSource={{ assetId: require("./../assets/gita.db") }}
+      assetSource={{ assetId: require("./../assets/gita.db") as number }}
     >
       <GestureHandlerRootView style={styles.root}>
         <StatusBar style="light" />

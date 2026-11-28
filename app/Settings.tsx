@@ -40,21 +40,26 @@ export default function Settings(): React.JSX.Element {
   const [freq, setFreq] = useState("daily");
   const [hour, setHour] = useState(7);
 
-  const loadNotif = useCallback(async () => {
-    const [e, f, h] = await Promise.all([
-      getSetting("notif_enabled"),
-      getSetting("notif_freq"),
-      getSetting("notif_hour"),
-    ]);
-    setNotifOn(e === "1");
-    if (f === "daily" || f === "hourly") setFreq(f);
-    const hn = Number(h);
-    if (Number.isInteger(hn) && hn >= 0 && hn < 24) setHour(hn);
-  }, [getSetting]);
-
+  // One-shot load of persisted toggles on mount; guarded so a slow read
+  // can't overwrite state after unmount.
   useEffect(() => {
-    void loadNotif();
-  }, [loadNotif]);
+    let cancelled = false;
+    void (async () => {
+      const [e, f, h] = await Promise.all([
+        getSetting("notif_enabled"),
+        getSetting("notif_freq"),
+        getSetting("notif_hour"),
+      ]);
+      if (cancelled) return;
+      setNotifOn(e === "1");
+      if (f === "daily" || f === "hourly") setFreq(f);
+      const hn = Number(h);
+      if (Number.isInteger(hn) && hn >= 0 && hn < 24) setHour(hn);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [getSetting]);
 
   const resync = useCallback(async () => {
     await resyncNotifications({ getSetting, setSetting, getVerseForDate });
@@ -63,7 +68,7 @@ export default function Settings(): React.JSX.Element {
   const toggleNotif = async (value: boolean) => {
     if (value) {
       const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== "granted") {
+      if (status !== Notifications.PermissionStatus.GRANTED) {
         Alert.alert(
           "Permission needed",
           "Allow notifications in system settings to receive the daily verse.",

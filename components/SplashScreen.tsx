@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Dimensions,
-  Easing,
   ImageSourcePropType,
   Pressable,
   StyleSheet,
@@ -12,6 +11,9 @@ import {
 import { palette } from "./theme";
 
 const { width, height } = Dimensions.get("window");
+
+// Quad-out curve, written out so no method reference is passed unbound.
+const bgEasing = (t: number): number => 1 - (1 - t) * (1 - t);
 
 interface Props {
   onDone: () => void;
@@ -23,10 +25,11 @@ interface Props {
  * reveal the app. Tapping skips.
  */
 export default function SplashScreen({ onDone }: Props) {
-  const mountedAt = useRef(Date.now());
-  const bgOpacity = useRef(new Animated.Value(0)).current;
-  const titleOpacity = useRef(new Animated.Value(0)).current;
-  const veilOpacity = useRef(new Animated.Value(0)).current;
+  const mountedAt = useRef(0);
+  // Stable animated values without touching refs during render.
+  const [bgOpacity] = useState(() => new Animated.Value(0));
+  const [titleOpacity] = useState(() => new Animated.Value(0));
+  const [veilOpacity] = useState(() => new Animated.Value(0));
   const [animDone, setAnimDone] = useState(false);
   const doneRef = useRef(false);
   const finish = (cb: () => void) => {
@@ -42,7 +45,7 @@ export default function SplashScreen({ onDone }: Props) {
         Animated.timing(bgOpacity, {
           toValue: 1,
           duration: 2000,
-          easing: Easing.out(Easing.quad),
+          easing: bgEasing,
           useNativeDriver: true,
         }),
         Animated.timing(titleOpacity, {
@@ -70,6 +73,7 @@ export default function SplashScreen({ onDone }: Props) {
   }, [animDone, onDone]);
 
   useEffect(() => {
+    mountedAt.current = Date.now();
     console.log("[splash] mounted");
     return () => console.log("[splash] unmounted after", Date.now() - mountedAt.current, "ms");
   }, []);
