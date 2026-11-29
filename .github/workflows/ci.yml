@@ -11,7 +11,7 @@ name: ci
 #   (-r is required when reinstalling; must be over the same debug-key
 #   signature — Play-signed installs need uninstall first, losing data).
 #   (Not for Play upload until a real upload key via secrets is wired.)
-# - android-release: release AAB + APK on version tags (v*) and publishes
+# - android-release: release AAB + APKs on version tags (v*) and publishes
 #   a GitHub Release. Debug-signed: fine for local install and bundletool
 #   validation, NOT for Play upload (also REQUEST_INSTALL_PACKAGES draws
 #   extra Play review). Release checklist — bump together or versions
@@ -22,8 +22,9 @@ name: ci
 #   Android blocks cross-signature updates and would strand every
 #   existing install on the old key with no migration path.
 #   For the in-app updater to see a release it must be public (not a
-#   draft), not a prerelease, and carry an .apk asset. The workflow tags
-#   the APK app-release-vc<N>.apk from versionCode; anything else
+#   draft), not a prerelease, and carry per-ABI .apk assets. The workflow
+#   tags each split app-release-vc<N>-<abi>.apk from versionCode (plus the
+#   universal fallback app-release-vc<N>-universal.apk); anything else
 #   (including a plain app-release.apk) is rejected as non-installable.
 on:
   push:
@@ -83,7 +84,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: daily-gita-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/release/app-*-release.apk
           if-no-files-found: error
 
   android-release:
@@ -117,7 +118,7 @@ jobs:
       - name: Build release bundle and APK
         run: cd android && ./gradlew bundleRelease assembleRelease --no-daemon
 
-      - name: Tag APK with versionCode for the in-app updater gate
+      - name: Tag APKs with versionCode for the in-app updater gate
         run: |
           set -euo pipefail
           VC=$(grep -oP 'versionCode \K\d+' android/app/build.gradle | head -n 1)
@@ -125,7 +126,17 @@ jobs:
             echo "Could not determine numeric versionCode from build.gradle"
             exit 1
           fi
-          mv android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/app-release-vc${VC}.apk"
+          # ABI splits produce app-<abi>-release.apk plus
+          # app-universal-release.apk. Rename each to the
+          # app-release-vc<N>-<abi>.apk scheme the updater matches on.
+          shopt -s nullglob
+          for f in android/app/build/outputs/apk/release/app-*-release.apk; do
+            base=$(basename "$f")
+            abi=${base#app-}
+            abi=${abi%-release.apk}
+            mv "$f" "android/app/build/outputs/apk/release/app-release-vc${VC}-${abi}.apk"
+          done
+          ls android/app/build/outputs/apk/release/app-release-vc*.apk
 
       - uses: actions/upload-artifact@v4
         with:

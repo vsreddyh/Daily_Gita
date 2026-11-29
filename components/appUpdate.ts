@@ -51,7 +51,7 @@ export function currentVersion(): string {
 }
 
 export async function checkForUpdate(
-  init?: { signal?: AbortSignal },
+  init?: { signal?: AbortSignal; deviceAbi?: string | null },
 ): Promise<UpdateCheck> {
   try {
     const res = await fetch(API_URL, {
@@ -93,9 +93,18 @@ export async function checkForUpdate(
         });
       }
     }
-    const apk = apkAssets.find((a) =>
-      /^app-release-vc\d+\.apk$/i.test(a.name),
-    );
+    // Prefer the device's ABI split, fall back to the universal APK.
+    // Anything else (plain names, stray APKs, AAB-only releases) is a
+    // packaging mistake - surface it instead of downloading it.
+    const abi = (init?.deviceAbi ?? "").toLowerCase();
+    const esc = (value: string) =>
+      value.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
+    const abiRe = abi
+      ? new RegExp(`^app-release-vc\\d+-${esc(abi)}\\.apk$`, "i")
+      : null;
+    const apk =
+      (abiRe && apkAssets.find((a) => abiRe.test(a.name))) ||
+      apkAssets.find((a) => /^app-release-vc\d+-universal\.apk$/i.test(a.name));
     if (!tag) {
       return { status: "error", message: "No tag in latest release" };
     }
@@ -103,19 +112,19 @@ export async function checkForUpdate(
     if (!tagNewer) {
       return { status: "latest" };
     }
-    // Only a versioned asset is accepted. Anything else (plain names,
-    // stray APKs, AAB-only releases) is a packaging mistake — surface it
-    // instead of downloading whatever .apk exists.
+    // Only versioned per-ABI or universal assets are accepted. Anything
+    // else (plain names, stray APKs, AAB-only releases) is a packaging
+    // mistake — surface it instead of downloading whatever .apk exists.
     if (!apk) {
       return {
         status: "error",
-        message: `Release v${tag} has no installable APK (expected app-release-vcN.apk)`,
+        message: `Release v${tag} has no installable APK (expected app-release-vcN-${abi || "<abi>"}.apk or app-release-vcN-universal.apk)`,
       };
     }
-    // app-release-vc<N>.apk requires versionCode >= N. A tag bump without
-    // a versionCode bump is an operator error: report it instead of
-    // calling it "latest" or downloading an uninstallable APK.
-    const vcMatch = /[-.]vc(\d+)\.apk$/i.exec(apk.name);
+    // app-release-vc<N>[-<abi>].apk requires versionCode >= N. A tag bump
+    // without a versionCode bump is an operator error: report it instead
+    // of calling it "latest" or downloading an uninstallable APK.
+    const vcMatch = /vc(\d+)/i.exec(apk.name);
     const requiredVc = vcMatch ? Number(vcMatch[1]) : null;
     if (requiredVc !== null && APP_BUILD_NUMBER === null) {
       return {
