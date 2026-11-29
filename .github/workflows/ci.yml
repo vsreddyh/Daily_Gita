@@ -81,10 +81,13 @@ jobs:
       - name: Build release APK
         run: cd android && ./gradlew assembleRelease --no-daemon
 
+      - name: List built APKs
+        run: ls -la android/app/build/outputs/apk/release/
+
       - uses: actions/upload-artifact@v4
         with:
           name: daily-gita-release-apk
-          path: android/app/build/outputs/apk/release/app-*-release.apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
   android-release:
@@ -127,16 +130,21 @@ jobs:
             exit 1
           fi
           # ABI splits produce app-<abi>-release.apk plus
-          # app-universal-release.apk. Rename each to the
+          # app-universal-release.apk (or plain app-release.apk if splits
+          # ever stop applying). Rename each to the
           # app-release-vc<N>-<abi>.apk scheme the updater matches on.
           shopt -s nullglob
-          for f in android/app/build/outputs/apk/release/app-*-release.apk; do
+          for f in android/app/build/outputs/apk/release/*.apk; do
             base=$(basename "$f")
-            abi=${base#app-}
-            abi=${abi%-release.apk}
+            if [[ "$base" == "app-release.apk" ]]; then
+              abi="universal"
+            else
+              abi=${base#app-}
+              abi=${abi%-release.apk}
+            fi
             mv "$f" "android/app/build/outputs/apk/release/app-release-vc${VC}-${abi}.apk"
           done
-          ls android/app/build/outputs/apk/release/app-release-vc*.apk
+          ls -la android/app/build/outputs/apk/release/
 
       - uses: actions/upload-artifact@v4
         with:
