@@ -264,6 +264,7 @@ export default function Settings(): React.JSX.Element {
     // Invalidate any in-flight op first so its late continuations are
     // ignored, then reset synchronously.
     opRef.current += 1;
+    const gen = opRef.current;
     updateBusy.current = false;
     setUpdateBusyUi(false);
     abortRef.current?.abort();
@@ -278,12 +279,15 @@ export default function Settings(): React.JSX.Element {
       setUpdateProgress(0);
       setUpdateError(null);
       await clearCachedApk();
+      if (opRef.current !== gen) return;
       setUpdatePhase(updateInfo ? "available" : "idle");
     } else {
       // Was only checking: leave any cached download untouched and
       // restore the phase (and error, if any) it was checked from.
       setUpdateError(errorBeforeCheck.current);
-      setUpdatePhase(phaseBeforeCheck.current);
+      if (opRef.current === gen) {
+        setUpdatePhase(phaseBeforeCheck.current);
+      }
     }
   };
 
@@ -335,6 +339,7 @@ export default function Settings(): React.JSX.Element {
 
   const resetUpdate = async (recheck: boolean) => {
     if (updateBusy.current) return;
+    const gen = opRef.current;
     if (recheck) {
       // Keep any downloaded APK: checkUpdates preserves it on failure and
       // reuses it when the same version is confirmed again.
@@ -347,6 +352,7 @@ export default function Settings(): React.JSX.Element {
       setUpdateError(null);
       setUpdateProgress(0);
       await clearCachedApk();
+      if (opRef.current !== gen) return;
       setUpdatePhase("idle");
     }
   };
