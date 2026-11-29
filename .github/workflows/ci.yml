@@ -119,7 +119,12 @@ jobs:
 
       - name: Tag APK with versionCode for the in-app updater gate
         run: |
+          set -euo pipefail
           VC=$(grep -oP 'versionCode \K\d+' android/app/build.gradle | head -n 1)
+          if [[ -z "${VC:-}" || ! "$VC" =~ ^[0-9]+$ ]]; then
+            echo "Could not determine numeric versionCode from build.gradle"
+            exit 1
+          fi
           mv android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/app-release-vc${VC}.apk"
 
       - uses: actions/upload-artifact@v4
