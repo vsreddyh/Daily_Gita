@@ -22,10 +22,17 @@ name: ci
 #   Android blocks cross-signature updates and would strand every
 #   existing install on the old key with no migration path.
 #   For the in-app updater to see a release it must be public (not a
-#   draft), not a prerelease, and carry per-ABI .apk assets. The workflow
-#   tags each split app-release-vc<N>-<abi>.apk from versionCode (plus the
-#   universal fallback app-release-vc<N>-universal.apk); anything else
-#   (including a plain app-release.apk) is rejected as non-installable.
+#   draft), not a prerelease, and carry BOTH the per-ABI splits and the
+#   universal fallback: the updater prefers app-release-vc<N>-<abi>.apk
+#   and falls back to app-release-vc<N>-universal.apk (used whenever the
+#   device ABI is unknown), so splits-only would strand those devices.
+#   The workflow tags each split app-release-vc<N>-<abi>.apk from
+#   versionCode plus the universal fallback. It also publishes a compat
+#   copy of the universal APK under the old plain app-release-vc<N>.apk
+#   name: pre-split clients (v1.2.0 and earlier) only accept that name,
+#   so without it they could never auto-update to a per-ABI release.
+#   Anything else (including an untagged app-release.apk) is rejected
+#   as non-installable.
 on:
   push:
     branches: [main]
@@ -144,6 +151,17 @@ jobs:
             fi
             mv "$f" "android/app/build/outputs/apk/release/app-release-vc${VC}-${abi}.apk"
           done
+          # Compat copy for pre-split clients (v1.2.0 and earlier): their
+          # updater only accepts the plain app-release-vc<N>.apk name, so
+          # without this they could never discover a per-ABI release.
+          # Current clients ignore it (their matcher only accepts -<abi>
+          # and -universal names), so it can never shadow a split.
+          if [[ ! -f "android/app/build/outputs/apk/release/app-release-vc${VC}-universal.apk" ]]; then
+            echo "Missing universal APK: splits-only releases strand devices with unknown ABI"
+            exit 1
+          fi
+          cp "android/app/build/outputs/apk/release/app-release-vc${VC}-universal.apk" \
+             "android/app/build/outputs/apk/release/app-release-vc${VC}.apk"
           ls -la android/app/build/outputs/apk/release/
 
       - uses: actions/upload-artifact@v4
