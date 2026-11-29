@@ -53,6 +53,30 @@ class WidgetModule(reactContext: ReactApplicationContext) :
       promise.reject("WIDGET_PIN_ERROR", e.message, e)
     }
   }
+
+  /**
+   * Installer (store) package that installed this app, e.g.
+   * "com.android.vending" for Google Play, null when the platform reports
+   * none (typical adb sideload). REJECTS on lookup failure — callers must
+   * not treat a failed lookup as sideload.
+   */
+  @ReactMethod
+  fun getInstallerPackage(promise: Promise) {
+    try {
+      val pm = reactApplicationContext.packageManager
+      val pkg = reactApplicationContext.packageName
+      val installer: String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          pm.getInstallSourceInfo(pkg).installingPackageName
+        } else {
+          @Suppress("DEPRECATION")
+          pm.getInstallerPackageName(pkg)
+        }
+      promise.resolve(installer)
+    } catch (e: Exception) {
+      promise.reject("INSTALLER_LOOKUP_FAILED", e.message, e)
+    }
+  }
 }
 
 class WidgetPackage : ReactPackage {

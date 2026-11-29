@@ -104,6 +104,7 @@ export default function History(): React.JSX.Element {
                   fontFamily: fonts.display,
                   color: palette.gold,
                   fontSize: 17,
+                  lineHeight: 26,
                 }}
               >
                 {date}
