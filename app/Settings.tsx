@@ -76,6 +76,8 @@ export default function Settings(): React.JSX.Element {
   const opRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const dlRef = useRef<{ cancel: () => Promise<void> } | null>(null);
+  // Phase to restore if the user cancels a re-check.
+  const phaseBeforeCheck = useRef<"idle" | "latest" | "available" | "ready" | "error">("idle");
   const beginOp = (): number | null => {
     if (updateBusy.current) return null;
     updateBusy.current = true;
@@ -198,6 +200,11 @@ export default function Settings(): React.JSX.Element {
   const checkUpdates = async () => {
     const op = beginOp();
     if (op === null) return;
+    // Remember where to return if the user cancels this check.
+    phaseBeforeCheck.current =
+      updatePhase === "checking" || updatePhase === "downloading"
+        ? "idle"
+        : updatePhase;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -260,18 +267,19 @@ export default function Settings(): React.JSX.Element {
     dlRef.current?.cancel().catch(() => {});
     dlRef.current = null;
     if (updatePhase === "downloading") {
-      // A download was in flight: drop the partial file and its state.
+      // A download was in flight: drop the partial file, but keep the
+      // known update so the user lands back on "available".
       setUpdateApkUri(null);
       setUpdateApkVersion(null);
       setUpdateProgress(0);
       setUpdateError(null);
       await clearCachedApk();
-      setUpdatePhase("idle");
+      setUpdatePhase(updateInfo ? "available" : "idle");
     } else {
       // Was only checking: leave any cached download untouched and
       // restore the phase it was checked from.
       setUpdateError(null);
-      setUpdatePhase(updateApkUri ? "ready" : "idle");
+      setUpdatePhase(phaseBeforeCheck.current);
     }
   };
 
