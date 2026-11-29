@@ -77,6 +77,19 @@ class WidgetModule(reactContext: ReactApplicationContext) :
       promise.reject("INSTALLER_LOOKUP_FAILED", e.message, e)
     }
   }
+
+  /**
+   * Primary CPU ABI of this device (e.g. "arm64-v8a"), used to pick the
+   * matching per-ABI update APK. Resolves null when unknown.
+   */
+  @ReactMethod
+  fun getPrimaryAbi(promise: Promise) {
+    try {
+      promise.resolve(Build.SUPPORTED_ABIS.firstOrNull())
+    } catch (e: Exception) {
+      promise.reject("ABI_LOOKUP_FAILED", e.message, e)
+    }
+  }
 }
 
 class WidgetPackage : ReactPackage {

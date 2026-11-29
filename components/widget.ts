@@ -8,6 +8,7 @@ const WidgetModule = (
       updateWidget: (shloka: string, reference: string) => Promise<void>;
       requestPin: () => Promise<boolean>;
       getInstallerPackage: () => Promise<string | null | undefined>;
+      getPrimaryAbi: () => Promise<string | null>;
     }
   | undefined;
 
@@ -61,5 +62,19 @@ export async function getInstallerPackage(): Promise<string | null | undefined> 
   } catch (e) {
     console.log("[widget] installer lookup failed", e);
     return undefined;
+  }
+}
+
+/**
+ * Primary CPU ABI of this device (e.g. "arm64-v8a"), used to pick the
+ * matching per-ABI update APK. Null in Expo Go / on failure.
+ */
+export async function getPrimaryAbi(): Promise<string | null> {
+  try {
+    if (!WidgetModule) return null;
+    return (await WidgetModule.getPrimaryAbi()) ?? null;
+  } catch (e) {
+    console.log("[widget] ABI lookup failed", e);
+    return null;
   }
 }

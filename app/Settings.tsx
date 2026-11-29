@@ -34,6 +34,7 @@ import {
 } from "../components/appUpdate";
 import {
   getInstallerPackage,
+  getPrimaryAbi,
   isWidgetAvailable,
   requestWidgetPin,
 } from "../components/widget";
@@ -220,7 +221,9 @@ export default function Settings(): React.JSX.Element {
     const cachedUri = updateApkUri;
     const cachedVersion = updateApkVersion;
     try {
-      const r = await checkForUpdate({ signal: ctrl.signal });
+      const deviceAbi =
+        Platform.OS === "android" ? await getPrimaryAbi() : null;
+      const r = await checkForUpdate({ signal: ctrl.signal, deviceAbi });
       if (ctrl.signal.aborted || !isCurrentOp(op)) return;
       if (r.status === "latest") {
         // Installed build is current: any cached APK is dead weight.

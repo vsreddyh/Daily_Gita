@@ -97,6 +97,16 @@ android {
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
+    // Per-ABI APKs keep sideload downloads small: a phone downloads only
+    // its own architecture (~35 MB) instead of the 4-ABI universal APK.
+    // universalApk stays true so local dev installs keep working.
+    splits {
+        abi {
+            reset()
+            include "arm64-v8a", "armeabi-v7a", "x86_64", "x86"
+            universalApk true
+        }
+    }
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
