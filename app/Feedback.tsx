@@ -33,6 +33,7 @@ export default function Feedback(): React.JSX.Element {
             fontFamily: fonts.display,
             color: palette.ink,
             fontSize: 26,
+            lineHeight: 36,
           }}
         >
           We’d love to hear from you

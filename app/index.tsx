@@ -339,6 +339,7 @@ export default function Home(): React.JSX.Element {
               fontFamily: fonts.display,
               color: palette.ink,
               fontSize: 30,
+              lineHeight: 42,
               fontWeight: "400",
             }}
           >

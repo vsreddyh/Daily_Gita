@@ -50,6 +50,7 @@ export function TopBar({
         style={{
           fontFamily: fonts.display,
           fontSize: 21,
+          lineHeight: 30,
           color: palette.gold,
           letterSpacing: 0.5,
         }}
@@ -137,6 +138,7 @@ export const articleStyles = {
     fontFamily: fonts.display,
     color: palette.goldBright,
     fontSize: 19,
+    lineHeight: 28,
     marginTop: 20,
     marginBottom: 6,
   },

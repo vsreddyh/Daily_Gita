@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { Alert, ScrollView } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Platform, ScrollView } from "react-native";
+import Constants, { AppOwnership } from "expo-constants";
 import { VStack } from "../components/gluestack/vstack";
 import { HStack } from "../components/gluestack/hstack";
 import { Text } from "../components/gluestack/text";
@@ -23,7 +24,20 @@ import {
   resyncNotifications,
   scheduleTestNotification,
 } from "../components/notifications";
-import { isWidgetAvailable, requestWidgetPin } from "../components/widget";
+import {
+  beginDownload,
+  checkForUpdate,
+  clearCachedApk,
+  currentVersion,
+  installApk,
+  type UpdateInfo,
+} from "../components/appUpdate";
+import {
+  getInstallerPackage,
+  isWidgetAvailable,
+  requestWidgetPin,
+} from "../components/widget";
+import { APP_VERSION } from "../components/version";
 import { Screen, TopBar } from "../components/ui";
 import { fonts, palette } from "../components/theme";
 
@@ -43,6 +57,89 @@ export default function Settings(): React.JSX.Element {
   const [notifOn, setNotifOn] = useState(false);
   const [freq, setFreq] = useState("daily");
   const [hour, setHour] = useState(7);
+
+  const [updatePhase, setUpdatePhase] = useState<
+    "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error"
+  >("idle");
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateApkUri, setUpdateApkUri] = useState<string | null>(null);
+  const [updateApkVersion, setUpdateApkVersion] = useState<string | null>(null);
+  const [updateProgress, setUpdateProgress] = useState(0);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [installerSource, setInstallerSource] = useState<string | null | undefined>(
+    undefined,
+  );
+  const updateBusy = useRef(false);
+  const [updateBusyUi, setUpdateBusyUi] = useState(false);
+  // Generation counter: every new operation bumps it; stale async
+  // continuations (cancelled checks/downloads) must ignore their results.
+  const opRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const dlRef = useRef<{ cancel: () => Promise<void> } | null>(null);
+  const beginOp = (): number | null => {
+    if (updateBusy.current) return null;
+    updateBusy.current = true;
+    setUpdateBusyUi(true);
+    opRef.current += 1;
+    return opRef.current;
+  };
+  const endOp = (op: number) => {
+    if (opRef.current === op) {
+      updateBusy.current = false;
+      setUpdateBusyUi(false);
+    }
+  };
+  const isCurrentOp = (op: number) => opRef.current === op;
+  // In-app updates only work in Android native builds (GitHub APK +
+  // system installer). Hidden in Expo Go and on iOS.
+  const showUpdater =
+    Platform.OS === "android" && Constants.appOwnership !== AppOwnership.Expo;
+
+  const [installerTried, setInstallerTried] = useState(false);
+
+  const lookupInstaller = useCallback(async () => {
+    try {
+      setInstallerSource(await getInstallerPackage());
+    } catch {
+      setInstallerSource(undefined);
+    } finally {
+      setInstallerTried(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!showUpdater) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const src = await getInstallerPackage();
+        if (!cancelled) setInstallerSource(src);
+      } catch {
+        if (!cancelled) setInstallerSource(undefined);
+      } finally {
+        if (!cancelled) setInstallerTried(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showUpdater]);
+  const installerKnown = installerSource !== undefined;
+  // Fail closed: only explicit sideload paths get the GitHub Download
+  // button — adb installs (null installer) and the system package
+  // installers used by on-device sideloading. Anything else (Play and any
+  // other store, MDM, unknown source) gets the store message instead of
+  // a ~100 MB download that Android would refuse to install.
+  const SIDELOAD_INSTALLERS: readonly (string | null)[] = [
+    null, // adb install
+    "com.android.packageinstaller",
+    "com.google.android.packageinstaller",
+    "com.android.documentsui",
+    "com.google.android.documentsui",
+  ];
+  const isSideloadInstall =
+    installerKnown && SIDELOAD_INSTALLERS.includes(installerSource);
+  const isStoreInstall = installerKnown && !isSideloadInstall;
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
   // can't overwrite state after unmount.
@@ -98,6 +195,166 @@ export default function Settings(): React.JSX.Element {
     await resync();
   };
 
+  const checkUpdates = async () => {
+    const op = beginOp();
+    if (op === null) return;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setUpdatePhase("checking");
+    setUpdateError(null);
+    // NOTE: a previously downloaded APK is kept until the re-check
+    // resolves — a failed check must not destroy a usable download.
+    // A stale *version* is only replaced when a newer one is confirmed.
+    const cachedUri = updateApkUri;
+    const cachedVersion = updateApkVersion;
+    try {
+      const r = await checkForUpdate({ signal: ctrl.signal });
+      if (ctrl.signal.aborted || !isCurrentOp(op)) return;
+      if (r.status === "latest") {
+        // Installed build is current: any cached APK is dead weight.
+        if (cachedUri) {
+          setUpdateApkUri(null);
+          setUpdateApkVersion(null);
+          await clearCachedApk();
+          if (ctrl.signal.aborted || !isCurrentOp(op)) return;
+        }
+        setUpdateInfo(null);
+        setUpdatePhase("latest");
+      } else if (r.status === "available") {
+        if (cachedUri && cachedVersion === r.info.version) {
+          // Same version already downloaded — skip re-downloading.
+          setUpdateInfo(r.info);
+          setUpdatePhase("ready");
+        } else {
+          if (cachedUri) {
+            setUpdateApkUri(null);
+            setUpdateApkVersion(null);
+            await clearCachedApk();
+            if (ctrl.signal.aborted || !isCurrentOp(op)) return;
+          }
+          setUpdateInfo(r.info);
+          setUpdatePhase("available");
+        }
+      } else {
+        setUpdateError(r.message);
+        setUpdatePhase("error");
+      }
+    } catch (e) {
+      if (ctrl.signal.aborted || !isCurrentOp(op)) return;
+      setUpdateError(e instanceof Error ? e.message : "Check failed");
+      setUpdatePhase("error");
+    } finally {
+      endOp(op);
+    }
+  };
+
+  const cancelUpdate = async () => {
+    // Invalidate any in-flight op first so its late continuations are
+    // ignored, then reset synchronously.
+    opRef.current += 1;
+    updateBusy.current = false;
+    setUpdateBusyUi(false);
+    abortRef.current?.abort();
+    abortRef.current = null;
+    dlRef.current?.cancel().catch(() => {});
+    dlRef.current = null;
+    if (updatePhase === "downloading") {
+      // A download was in flight: drop the partial file and its state.
+      setUpdateApkUri(null);
+      setUpdateApkVersion(null);
+      setUpdateProgress(0);
+      setUpdateError(null);
+      await clearCachedApk();
+      setUpdatePhase("idle");
+    } else {
+      // Was only checking: leave any cached download untouched and
+      // restore the phase it was checked from.
+      setUpdateError(null);
+      setUpdatePhase(updateApkUri ? "ready" : "idle");
+    }
+  };
+
+  const downloadUpdate = async () => {
+    if (!updateInfo) return;
+    const op = beginOp();
+    if (op === null) return;
+    setUpdateProgress(0);
+    setUpdateError(null);
+    // Awaited: a fresh download must never start writing while a
+    // leftover partial from an earlier run is still being deleted.
+    await clearCachedApk();
+    if (!isCurrentOp(op)) return;
+    try {
+      const dl = beginDownload(updateInfo.apkUrl, (written, total) => {
+        setUpdateProgress(
+          total > 0 ? Math.round((written / total) * 100) : 0,
+        );
+      });
+      dlRef.current = dl;
+      let uri: string;
+      try {
+        uri = await dl.done;
+      } catch (e) {
+        // The write itself failed: drop the partial file now — unlike an
+        // installer failure there is nothing usable to keep for a retry,
+        // and no other UI path reclaims it.
+        await clearCachedApk();
+        throw e;
+      }
+      dlRef.current = null;
+      if (!isCurrentOp(op)) return;
+      setUpdateApkUri(uri);
+      setUpdateApkVersion(updateInfo.version);
+      await installApk(uri);
+      if (!isCurrentOp(op)) return;
+      setUpdatePhase("ready");
+    } catch (e) {
+      if (!isCurrentOp(op)) return;
+      // Keep any fully-downloaded APK so the user can retry the installer
+      // without downloading again.
+      setUpdateError(e instanceof Error ? e.message : "Download failed");
+      setUpdatePhase("error");
+    } finally {
+      endOp(op);
+    }
+  };
+
+  const resetUpdate = async (recheck: boolean) => {
+    if (updateBusy.current) return;
+    if (recheck) {
+      // Keep any downloaded APK: checkUpdates preserves it on failure and
+      // reuses it when the same version is confirmed again.
+      setUpdateError(null);
+      void checkUpdates();
+    } else {
+      setUpdateApkUri(null);
+      setUpdateApkVersion(null);
+      setUpdateInfo(null);
+      setUpdateError(null);
+      setUpdateProgress(0);
+      await clearCachedApk();
+      setUpdatePhase("idle");
+    }
+  };
+
+  const openInstaller = async () => {
+    if (!updateApkUri) return;
+    const op = beginOp();
+    if (op === null) return;
+    try {
+      await installApk(updateApkUri);
+      if (!isCurrentOp(op)) return;
+      setUpdatePhase("ready");
+    } catch (e) {
+      if (!isCurrentOp(op)) return;
+      setUpdateError(e instanceof Error ? e.message : "Couldn't open installer");
+      setUpdatePhase("error");
+    } finally {
+      endOp(op);
+    }
+  };
+
   const sendTest = async () => {
     const ok = await scheduleTestNotification({
       getSetting,
@@ -148,7 +405,7 @@ export default function Settings(): React.JSX.Element {
       >
         <Text
           className="mb-1 ml-1"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           Language
         </Text>
@@ -185,6 +442,7 @@ export default function Settings(): React.JSX.Element {
                       fontFamily: fonts.shloka,
                       color: palette.ink,
                       fontSize: 20,
+                      lineHeight: 30,
                     }}
                   >
                     {opt.native}
@@ -218,7 +476,7 @@ export default function Settings(): React.JSX.Element {
 
         <Text
           className="mb-1 ml-1 mt-[26px]"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           Notifications
         </Text>
@@ -241,6 +499,7 @@ export default function Settings(): React.JSX.Element {
                 fontFamily: fonts.shloka,
                 color: palette.ink,
                 fontSize: 20,
+                lineHeight: 30,
               }}
             >
               Verse reminders
@@ -357,7 +616,7 @@ export default function Settings(): React.JSX.Element {
 
         <Text
           className="mb-1 ml-1 mt-[26px]"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           Widget
         </Text>
@@ -383,7 +642,7 @@ export default function Settings(): React.JSX.Element {
 
         <Text
           className="mb-1 ml-1 mt-[26px]"
-          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19 }}
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
           About
         </Text>
@@ -400,6 +659,7 @@ export default function Settings(): React.JSX.Element {
                 fontFamily: fonts.shloka,
                 color: palette.ink,
                 fontSize: 20,
+                lineHeight: 30,
               }}
             >
               Daily Gita
@@ -408,10 +668,202 @@ export default function Settings(): React.JSX.Element {
               className="mt-0.5"
               style={{ color: palette.inkDim, fontSize: 14 }}
             >
-              Version 1.1.0 · offline first
+              Version {APP_VERSION} · offline first
             </Text>
           </VStack>
         </Card>
+
+        {showUpdater ? (
+          <>
+            <Text
+              className="mb-1 ml-1 mt-[26px]"
+              style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
+            >
+              App updates
+            </Text>
+            <Text
+              className="mb-3.5 ml-1"
+              style={{ color: palette.inkFaint, fontSize: 13.5 }}
+            >
+              Installed {currentVersion()} · updates come from GitHub
+              releases. Sideloaded installs only.
+            </Text>
+            {isStoreInstall ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                Installed from an app store — updates come through the
+                store app, not from here.
+              </Text>
+            ) : !installerKnown ? (
+              <>
+                <Text
+                  className="mb-3.5 ml-1"
+                  style={{ color: palette.inkFaint, fontSize: 14.5 }}
+                >
+                  {installerTried
+                    ? "Couldn't determine the installer — sideload updates are hidden until this succeeds."
+                    : "Checking installation source…"}
+                </Text>
+                {installerTried ? (
+                  <Button
+                    onPress={() => {
+                      setInstallerTried(false);
+                      void lookupInstaller();
+                    }}
+                    className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                    style={{ backgroundColor: palette.gold }}
+                  >
+                    <Ionicons name="refresh-outline" size={18} color={palette.bgDeep} />
+                    <ButtonText
+                      style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                    >
+                      Retry check
+                    </ButtonText>
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <>
+            {updatePhase === "available" && updateInfo ? (
+              <>
+                <Text
+                  className="mb-3.5 ml-1"
+                  style={{ color: palette.inkDim, fontSize: 14.5 }}
+                >
+                  v{updateInfo.version} is available.
+                </Text>
+                {updateInfo.notes ? (
+                  <Text
+                    className="mb-3.5 ml-1"
+                    numberOfLines={4}
+                    style={{ color: palette.inkFaint, fontSize: 13.5, lineHeight: 20 }}
+                  >
+                    {updateInfo.notes}
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
+            {updatePhase === "latest" ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                You&apos;re on the latest version.
+              </Text>
+            ) : null}
+            {updatePhase === "downloading" ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                Downloading… {updateProgress}%
+              </Text>
+            ) : null}
+            {updatePhase === "ready" ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.inkDim, fontSize: 14.5 }}
+              >
+                Downloaded{updateApkVersion ? ` v${updateApkVersion}` : ""} — finish in the
+                installer. If you dismissed it:
+              </Text>
+            ) : null}
+            {updatePhase === "error" && updateError ? (
+              <Text
+                className="mb-3.5 ml-1"
+                style={{ color: palette.danger, fontSize: 14.5 }}
+              >
+                {updateError}
+              </Text>
+            ) : null}
+            {updatePhase === "available" && updateInfo ? (
+              <Button
+                onPress={downloadUpdate}
+                className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                style={{ backgroundColor: palette.gold }}
+              >
+                <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
+                <ButtonText
+                  style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                >
+                  Download &amp; install v{updateInfo.version}
+                </ButtonText>
+              </Button>
+            ) : updatePhase === "ready" || (updatePhase === "error" && updateApkUri) ? (
+              <>
+                <Button
+                  onPress={openInstaller}
+                  isDisabled={updateBusyUi}
+                  className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                  style={{ backgroundColor: palette.gold }}
+                >
+                  <Ionicons name="download-outline" size={18} color={palette.bgDeep} />
+                  <ButtonText
+                    style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                  >
+                    Open installer{updateApkVersion ? ` (v${updateApkVersion})` : ""}
+                  </ButtonText>
+                </Button>
+                <HStack className="mt-2 items-center justify-center gap-6">
+                  <Pressable
+                    onPress={() => void resetUpdate(true)}
+                    disabled={updateBusyUi}
+                    hitSlop={10}
+                  >
+                    <Text style={{ color: updateBusyUi ? palette.inkFaint : palette.gold, fontSize: 14.5, textDecorationLine: "underline" }}>
+                      Check again
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => void resetUpdate(false)}
+                    disabled={updateBusyUi}
+                    hitSlop={10}
+                  >
+                    <Text style={{ color: updateBusyUi ? palette.inkFaint : palette.inkDim, fontSize: 14.5, textDecorationLine: "underline" }}>
+                      Discard download
+                    </Text>
+                  </Pressable>
+                </HStack>
+              </>
+            ) : (
+              <>
+              <Button
+                onPress={checkUpdates}
+                isDisabled={updatePhase === "checking" || updatePhase === "downloading"}
+                className="mt-0.5 flex-row items-center justify-center gap-2 rounded-2xl py-3.5"
+                style={{ backgroundColor: palette.gold }}
+              >
+                <Ionicons name="refresh-outline" size={18} color={palette.bgDeep} />
+                <ButtonText
+                  style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "700" }}
+                >
+                  {updatePhase === "checking"
+                    ? "Checking…"
+                    : updatePhase === "downloading"
+                      ? `Downloading… ${updateProgress}%`
+                      : "Check for updates"}
+                </ButtonText>
+              </Button>
+                {updatePhase === "checking" ||
+                updatePhase === "downloading" ? (
+                  <Pressable
+                    onPress={() => void cancelUpdate()}
+                    hitSlop={10}
+                    className="mt-2 items-center py-2"
+                  >
+                    <Text style={{ color: palette.inkFaint, fontSize: 14.5, textDecorationLine: "underline" }}>
+                      Cancel
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </>
+            )}
+              </>
+            )}
+          </>
+        ) : null}
       </ScrollView>
     </Screen>
   );

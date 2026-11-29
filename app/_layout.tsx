@@ -7,7 +7,6 @@ import { Text } from "../components/gluestack/text";
 import { Heading } from "../components/gluestack/heading";
 import { Pressable } from "../components/gluestack/pressable";
 import * as Font from "expo-font";
-import * as ExpoSplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,9 +23,8 @@ import {
 } from "expo-router/drawer";
 import { LanguageProvider } from "../components/LanguageContext";
 import { GluestackUIProvider } from "../components/gluestack/gluestack-ui-provider";
+import { APP_VERSION } from "../components/version";
 import { fonts, palette } from "../components/theme";
-
-ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout(): React.JSX.Element {
   const router = useRouter();
@@ -77,7 +75,6 @@ export default function RootLayout(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    let cancelled = false;
     void (async () => {
       try {
         await Font.loadAsync({
@@ -87,15 +84,8 @@ export default function RootLayout(): React.JSX.Element {
         console.log("[fonts] custom fonts loaded");
       } catch (e) {
         console.log("[fonts] custom fonts failed, using system fonts", e);
-      } finally {
-        if (!cancelled) {
-          ExpoSplashScreen.hideAsync().catch(() => {});
-        }
       }
     })();
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   return (
@@ -192,6 +182,7 @@ function CustomDrawerContent(
             fontFamily: fonts.display,
             color: palette.gold,
             fontSize: 32,
+            lineHeight: 44,
             letterSpacing: 0.5,
             fontWeight: "400",
           }}
@@ -255,7 +246,7 @@ function CustomDrawerContent(
 
       <Box className="ml-6 mt-7 pb-6">
         <Text style={{ color: palette.inkFaint, fontSize: 12 }}>
-          Daily Gita · v1.1.0
+          Daily Gita · v{APP_VERSION}
         </Text>
       </Box>
     </DrawerContentScrollView>
