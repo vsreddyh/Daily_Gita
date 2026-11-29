@@ -76,8 +76,9 @@ export default function Settings(): React.JSX.Element {
   const opRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const dlRef = useRef<{ cancel: () => Promise<void> } | null>(null);
-  // Phase to restore if the user cancels a re-check.
+  // Phase + error to restore if the user cancels a re-check.
   const phaseBeforeCheck = useRef<"idle" | "latest" | "available" | "ready" | "error">("idle");
+  const errorBeforeCheck = useRef<string | null>(null);
   const beginOp = (): number | null => {
     if (updateBusy.current) return null;
     updateBusy.current = true;
@@ -127,21 +128,23 @@ export default function Settings(): React.JSX.Element {
     };
   }, [showUpdater]);
   const installerKnown = installerSource !== undefined;
-  // Fail closed: only explicit sideload paths get the GitHub Download
-  // button — adb installs (null installer) and the system package
-  // installers used by on-device sideloading. Anything else (Play and any
-  // other store, MDM, unknown source) gets the store message instead of
-  // a ~100 MB download that Android would refuse to install.
-  const SIDELOAD_INSTALLERS: readonly (string | null)[] = [
-    null, // adb install
-    "com.android.packageinstaller",
-    "com.google.android.packageinstaller",
-    "com.android.documentsui",
-    "com.google.android.documentsui",
+  // Only known app stores get the store message — everything else
+  // (adb, browser / file-manager sideloads, unknown installers) keeps
+  // the GitHub path, since a same-signature sideloaded update installs
+  // fine subject to the usual unknown-source consent.
+  const KNOWN_STORES: readonly string[] = [
+    "com.android.vending",
+    "com.sec.android.app.samsungapps",
+    "com.amazon.venezia",
+    "com.huawei.appmarket",
+    "com.xiaomi.mipicks",
+    "com.oppo.market",
+    "com.vivo.appstore",
   ];
-  const isSideloadInstall =
-    installerKnown && SIDELOAD_INSTALLERS.includes(installerSource);
-  const isStoreInstall = installerKnown && !isSideloadInstall;
+  const isStoreInstall =
+    installerKnown &&
+    typeof installerSource === "string" &&
+    KNOWN_STORES.includes(installerSource);
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
   // can't overwrite state after unmount.
@@ -205,6 +208,7 @@ export default function Settings(): React.JSX.Element {
       updatePhase === "checking" || updatePhase === "downloading"
         ? "idle"
         : updatePhase;
+    errorBeforeCheck.current = updateError;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -277,8 +281,8 @@ export default function Settings(): React.JSX.Element {
       setUpdatePhase(updateInfo ? "available" : "idle");
     } else {
       // Was only checking: leave any cached download untouched and
-      // restore the phase it was checked from.
-      setUpdateError(null);
+      // restore the phase (and error, if any) it was checked from.
+      setUpdateError(errorBeforeCheck.current);
       setUpdatePhase(phaseBeforeCheck.current);
     }
   };
