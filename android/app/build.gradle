@@ -98,13 +98,17 @@ android {
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
     // Per-ABI APKs keep sideload downloads small: a phone downloads only
-    // its own architecture (~35 MB) instead of the 4-ABI universal APK.
+    // its own architecture (~38 MB) instead of the 4-ABI universal APK.
     // universalApk stays true so local dev installs keep working.
+    // Splits are strictly for APKs: building an App Bundle with splits
+    // enabled fails (multiple shrunk-resources outputs), so the release
+    // job builds the bundle with -Pandroid.enableAbiSplits=false.
+    def enableAbiSplits = (findProperty('android.enableAbiSplits') ?: 'true').toBoolean()
     splits {
         abi {
             // Master switch: without this, no per-ABI APKs are generated
             // (default false) — only the single universal APK is built.
-            enable true
+            enable enableAbiSplits
             reset()
             include "arm64-v8a", "armeabi-v7a", "x86_64", "x86"
             universalApk true
