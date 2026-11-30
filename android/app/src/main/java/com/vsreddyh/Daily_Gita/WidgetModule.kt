@@ -21,7 +21,7 @@ class WidgetModule(reactContext: ReactApplicationContext) :
     try {
       GitaWidgetProvider.saveVerse(
         reactApplicationContext,
-        GitaWidgetProvider.WidgetVerse(shloka, reference, chapter, verse)
+        GitaWidgetProvider.Companion.WidgetVerse(shloka, reference, chapter, verse)
       )
       GitaWidgetProvider.updateAllWidgets(reactApplicationContext)
       promise.resolve(null)
