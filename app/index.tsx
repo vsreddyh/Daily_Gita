@@ -139,18 +139,27 @@ export default function Home(): React.JSX.Element {
       }
       return;
     }
-    // Length guards apply to text only: numeric queries ("2", long digit
-    // strings) search as-is, exactly like the live path.
-    if (raw.length < 2) {
-      setError("Type at least 2 characters to search.");
-      return;
+    const fail = (message: string) => {
+      // Never leave a stale dropdown or a stuck spinner under an error.
+      setSuggestions([]);
+      setHasMore(false);
+      setSearching(false);
+      setError(message);
+    };
+    // Bare chapter digits ("2", "2.") list the chapter like the live
+    // path does; length guards are text-only.
+    if (!/^\d+(\.\d*)?$/.test(raw.replace(/\s+/g, "."))) {
+      if (raw.length < 2) {
+        fail("Type at least 2 characters to search.");
+        return;
+      }
+      if (raw.length > 60) {
+        fail("That search is too long — try a shorter phrase.");
+        return;
+      }
     }
-    if (raw.length > 60) {
-      setError("That search is too long — try a shorter phrase.");
-      return;
-    }
-    // Text query: open directly only on a single unambiguous match,
-    // otherwise keep the list so nothing is lost.
+    // Open directly only on a single unambiguous match, otherwise keep
+    // the list so nothing is lost.
     const { results, hasMore } = await searchVerses(raw, 30);
     if (results.length === 1 && !hasMore && results[0]) {
       await pickSuggestion(results[0]);
@@ -159,7 +168,7 @@ export default function Home(): React.JSX.Element {
       setHasMore(hasMore);
       setSearching(false);
     } else {
-      setError(`No matches for "${raw}"`);
+      fail(`No matches for "${raw}"`);
     }
   };
 
