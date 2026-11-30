@@ -26,7 +26,7 @@ function parseVersion(v: string): number[] {
   return v
     .replace(/^[vV]/, "")
     .split(".")
-    .map((part) => {
+    .map((part: string): number => {
       const n = Number(part.replace(/[^0-9]/g, ""));
       return Number.isInteger(n) ? n : 0;
     });
@@ -97,14 +97,14 @@ export async function checkForUpdate(
     // Anything else (plain names, stray APKs, AAB-only releases) is a
     // packaging mistake - surface it instead of downloading it.
     const abi = (init?.deviceAbi ?? "").toLowerCase();
-    const esc = (value: string) =>
-      value.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
+    const esc = (value: string): string =>
+      value.replace(/[^a-zA-Z0-9_-]/g, (c: string): string => `\\${c}`);
     const abiRe = abi
       ? new RegExp(`^app-release-vc\\d+-${esc(abi)}\\.apk$`, "i")
       : null;
     const apk =
-      (abiRe && apkAssets.find((a) => abiRe.test(a.name))) ||
-      apkAssets.find((a) => /^app-release-vc\d+-universal\.apk$/i.test(a.name));
+      (abiRe && apkAssets.find((a: ReleaseAsset): boolean => abiRe.test(a.name))) ||
+      apkAssets.find((a: ReleaseAsset): boolean => /^app-release-vc\d+-universal\.apk$/i.test(a.name));
     if (!tag) {
       return { status: "error", message: "No tag in latest release" };
     }
@@ -206,11 +206,11 @@ export function beginDownload(
     };
   }
   const dest = `${cacheDirectory}gita-update.apk`;
-  const task = createDownloadResumable(apkUrl, dest, {}, (p) => {
+  const task = createDownloadResumable(apkUrl, dest, {}, (p: { totalBytesWritten: number; totalBytesExpectedToWrite: number }): void => {
     onProgress(p.totalBytesWritten, p.totalBytesExpectedToWrite);
   });
   let cancelled = false;
-  const done = enqueueCacheOp(async () => {
+  const done = enqueueCacheOp(async (): Promise<string> => {
     if (cancelled) throw new Error("Download cancelled");
     const result = await task.downloadAsync();
     if (!result || result.status !== 200) {
@@ -223,7 +223,7 @@ export function beginDownload(
   done.catch(() => {});
   return {
     done,
-    cancel: async () => {
+    cancel: async (): Promise<void> => {
       cancelled = true;
       try {
         await task.cancelAsync();

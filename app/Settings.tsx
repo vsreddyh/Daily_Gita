@@ -87,13 +87,13 @@ export default function Settings(): React.JSX.Element {
     opRef.current += 1;
     return opRef.current;
   };
-  const endOp = (op: number) => {
+  const endOp = (op: number): void => {
     if (opRef.current === op) {
       updateBusy.current = false;
       setUpdateBusyUi(false);
     }
   };
-  const isCurrentOp = (op: number) => opRef.current === op;
+  const isCurrentOp = (op: number): boolean => opRef.current === op;
   // In-app updates only work in Android native builds (GitHub APK +
   // system installer). Hidden in Expo Go and on iOS.
   const showUpdater =
@@ -101,7 +101,7 @@ export default function Settings(): React.JSX.Element {
 
   const [installerTried, setInstallerTried] = useState(false);
 
-  const lookupInstaller = useCallback(async () => {
+  const lookupInstaller = useCallback(async (): Promise<void> => {
     try {
       setInstallerSource(await getInstallerPackage());
     } catch {
@@ -114,7 +114,7 @@ export default function Settings(): React.JSX.Element {
   useEffect(() => {
     if (!showUpdater) return;
     let cancelled = false;
-    void (async () => {
+    void (async (): Promise<void> => {
       try {
         const src = await getInstallerPackage();
         if (!cancelled) setInstallerSource(src);
@@ -124,7 +124,7 @@ export default function Settings(): React.JSX.Element {
         if (!cancelled) setInstallerTried(true);
       }
     })();
-    return () => {
+    return (): void => {
       cancelled = true;
     };
   }, [showUpdater]);
@@ -151,7 +151,7 @@ export default function Settings(): React.JSX.Element {
   // can't overwrite state after unmount.
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    void (async (): Promise<void> => {
       const [e, f, h] = await Promise.all([
         getSetting("notif_enabled"),
         getSetting("notif_freq"),
@@ -163,7 +163,7 @@ export default function Settings(): React.JSX.Element {
       const hn = Number(h);
       if (Number.isInteger(hn) && hn >= 0 && hn < 24) setHour(hn);
     })();
-    return () => {
+    return (): void => {
       cancelled = true;
     };
   }, [getSetting]);
@@ -172,7 +172,7 @@ export default function Settings(): React.JSX.Element {
     await resyncNotifications({ getSetting, setSetting, getVerseForDate });
   }, [getSetting, setSetting, getVerseForDate]);
 
-  const toggleNotif = async (value: boolean) => {
+  const toggleNotif = async (value: boolean): Promise<void> => {
     if (value) {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== Notifications.PermissionStatus.GRANTED) {
@@ -188,20 +188,20 @@ export default function Settings(): React.JSX.Element {
     await resync();
   };
 
-  const changeFreq = async (f: string) => {
+  const changeFreq = async (f: string): Promise<void> => {
     setFreq(f);
     await setSetting("notif_freq", f);
     await resync();
   };
 
-  const changeHour = async (h: number) => {
+  const changeHour = async (h: number): Promise<void> => {
     setHour(h);
     await setSetting("notif_hour", String(h));
     await setSetting("notif_minute", "0");
     await resync();
   };
 
-  const checkUpdates = async () => {
+  const checkUpdates = async (): Promise<void> => {
     const op = beginOp();
     if (op === null) return;
     // Remember where to return if the user cancels this check.
@@ -263,7 +263,7 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const cancelUpdate = async () => {
+  const cancelUpdate = async (): Promise<void> => {
     // Invalidate any in-flight op first so its late continuations are
     // ignored, then reset synchronously.
     opRef.current += 1;
@@ -294,7 +294,7 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const downloadUpdate = async () => {
+  const downloadUpdate = async (): Promise<void> => {
     if (!updateInfo) return;
     const op = beginOp();
     if (op === null) return;
@@ -306,7 +306,7 @@ export default function Settings(): React.JSX.Element {
     await clearCachedApk();
     if (!isCurrentOp(op)) return;
     try {
-      const dl = beginDownload(updateInfo.apkUrl, (written, total) => {
+      const dl = beginDownload(updateInfo.apkUrl, (written: number, total: number): void => {
         setUpdateProgress(
           total > 0 ? Math.round((written / total) * 100) : 0,
         );
@@ -340,7 +340,7 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const resetUpdate = async (recheck: boolean) => {
+  const resetUpdate = async (recheck: boolean): Promise<void> => {
     if (updateBusy.current) return;
     const gen = opRef.current;
     if (recheck) {
@@ -360,7 +360,7 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const openInstaller = async () => {
+  const openInstaller = async (): Promise<void> => {
     if (!updateApkUri) return;
     const op = beginOp();
     if (op === null) return;
@@ -377,7 +377,7 @@ export default function Settings(): React.JSX.Element {
     }
   };
 
-  const sendTest = async () => {
+  const sendTest = async (): Promise<void> => {
     const ok = await scheduleTestNotification({
       getSetting,
       setSetting,
@@ -391,7 +391,7 @@ export default function Settings(): React.JSX.Element {
     );
   };
 
-  const pinWidget = async () => {
+  const pinWidget = async (): Promise<void> => {
     try {
       if (!isWidgetAvailable()) {
         Alert.alert(
@@ -439,10 +439,10 @@ export default function Settings(): React.JSX.Element {
         </Text>
         <RadioGroup
           value={language}
-          onChange={(v) => setLanguage(v as Language)}
+          onChange={(v: Language): void => setLanguage(v)}
           className="gap-0"
         >
-          {OPTIONS.map((opt) => {
+          {OPTIONS.map((opt: { value: Language; label: string; native: string }): React.JSX.Element => {
             const selected = language === opt.value;
             return (
               <Radio
@@ -547,7 +547,7 @@ export default function Settings(): React.JSX.Element {
               {[
                 { value: "daily", label: "Daily" },
                 { value: "hourly", label: "Hourly" },
-              ].map((o) => (
+              ].map((o: { value: string; label: string }): React.JSX.Element => (
                 <Pressable
                   key={o.value}
                   onPress={() => changeFreq(o.value)}
@@ -584,7 +584,7 @@ export default function Settings(): React.JSX.Element {
                   Time of day
                 </Text>
                 <HStack className="mb-3 flex-wrap gap-2.5">
-                  {TIMES.map((h) => (
+                  {TIMES.map((h: number): React.JSX.Element => (
                     <Pressable
                       key={h}
                       onPress={() => changeHour(h)}

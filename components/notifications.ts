@@ -23,7 +23,12 @@ export async function ensureChannel(): Promise<void> {
   });
 }
 
-function verseContent(v: Verse, lang: Language) {
+function verseContent(v: Verse, lang: Language): {
+  title: string;
+  body: string;
+  data: { chapter: string; verse: string };
+  android: { channelId: string };
+} {
   const def = definitionFor(v, lang);
   const trimmed =
     def.length > 140 ? def.slice(0, 137).trimEnd() + "…" : def;
