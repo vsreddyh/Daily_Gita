@@ -13,9 +13,14 @@ import java.io.File
 import java.util.Calendar
 
 /**
- * Home-screen widget showing the verse of the day. Tapping the verse
- * opens it in the app; the New verse button picks a random verse straight
- * from the bundled gita.db (no need to open the app).
+ * Home-screen widget mirroring the app's verse. A fresh pin or a new day
+ * starts at the verse of the day; in-app navigation pushes the viewed
+ * verse for the rest of the day. Tapping the verse opens it in the app;
+ * the New verse button picks a random verse straight from the bundled
+ * gita.db (no need to open the app) — the random pick then persists
+ * until the next app view or midnight rollover.
+ * Midnight rollover is checked on every update, including the periodic
+ * tick (updatePeriodMillis, best-effort: batched/deferred in Doze).
  */
 class GitaWidgetProvider : AppWidgetProvider() {
 
@@ -87,13 +92,20 @@ class GitaWidgetProvider : AppWidgetProvider() {
       manager: AppWidgetManager,
       appWidgetId: Int
     ) {
+      // NOTE: this cache is global, not per-widget — every pinned widget
+      // mirrors the same verse (the app's verse). Refresh therefore
+      // updates all widgets together; that is intended, not a bug.
       val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
       var text = prefs.getString(KEY_SHLOKA, null)
       var reference = prefs.getString(KEY_REF, null)
       var chapter = prefs.getInt(KEY_CHAPTER, -1)
       var verse = prefs.getInt(KEY_VERSE, -1)
-      // Empty cache (fresh pin, pre-chapter-prefs installs) or a new day:
-      // fall back to the verse of the day, matching the app's launch verse.
+      // Widget contract: mirror the app. A fresh pin or a new day starts
+      // at the verse of the day (same mapping as the app's launch verse);
+      // in-app navigation pushes the viewed verse for the rest of the day.
+      // So widget and app agree at pin/midnight, then the widget follows
+      // whatever the user is reading — a deliberate mirror, not a second
+      // verse-of-the-day display.
       if (text.isNullOrBlank() || prefs.getString(KEY_DATE, null) != todayKey()) {
         val fresh = pickVerseOfDay(context)
         if (fresh != null) {
@@ -118,14 +130,23 @@ class GitaWidgetProvider : AppWidgetProvider() {
       views.setTextViewText(R.id.widget_ref, reference ?: "Daily Gita")
       // Tapping the verse opens it in the app via the dailygita:// scheme
       // (MainActivity intent-filter + expo-router chapter/verse params).
-      // Request code is per-widget so two widgets never share one intent.
-      if (chapter > 0 && verse > 0) {
-        val openApp = Intent(
+      // Request code is per-widget to avoid PendingIntent collisions
+      // between widgets (the verse data itself is shared — see above).
+      // If the numbers are unknown (unparseable legacy cache), tapping
+      // still opens the app instead of doing nothing.
+      val openApp = if (chapter > 0 && verse > 0) {
+        Intent(
           Intent.ACTION_VIEW,
           Uri.parse("dailygita://?chapter=$chapter&verse=$verse")
         ).apply {
           flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
+      } else {
+        context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+      }
+      if (openApp != null) {
         val openPending = PendingIntent.getActivity(
           context, appWidgetId, openApp,
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
