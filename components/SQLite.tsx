@@ -201,11 +201,15 @@ export function useDB() {
           // label column is unreliable (ranges like '1.4-6', truncations
           // like '1.1' for verse 10), so it must not be used for filtering.
           const [chPart, vsPart] = numeric.split(".");
+          // Zero-padded prefixes ("2.01") normalize like the exact path
+          // (Number("01") === 1); empty prefix ("2.") matches all.
+          const vsNorm =
+            vsPart === "" ? "" : vsPart.replace(/^0+/, "") || "0";
           rows = await db.getAllAsync<{ chapter: string; verse: string }>(
             `SELECT chapter, verse FROM verses
              WHERE CAST(chapter AS INTEGER) = ? AND verse LIKE ?
              ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
-            [Number(chPart), `${vsPart}%`, limit + 1],
+            [Number(chPart), `${vsNorm}%`, limit + 1],
           );
         } else {
           rows = await db.getAllAsync<{ chapter: string; verse: string }>(

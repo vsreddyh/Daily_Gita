@@ -133,9 +133,17 @@ export default function Home(): React.JSX.Element {
     const raw = query.trim();
     const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
     if (match) {
-      // Keep the typed verse on failure so a typo can be fixed in place.
+      // Keep the typed verse on failure so a typo can be fixed in place,
+      // but never leave a stale dropdown or stuck spinner underneath.
       if (await showVerse(Number(match[1]), Number(match[2]))) {
         setQuery("");
+        setSuggestions([]);
+        setHasMore(false);
+        setSearching(false);
+      } else {
+        setSuggestions([]);
+        setHasMore(false);
+        setSearching(false);
       }
       return;
     }
