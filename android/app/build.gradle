@@ -100,9 +100,12 @@ android {
     // Per-ABI APKs keep sideload downloads small: a phone downloads only
     // its own architecture (~38 MB) instead of the 4-ABI universal APK.
     // universalApk stays true so local dev installs keep working.
-    // Splits are strictly for APKs: building an App Bundle with splits
-    // enabled fails (multiple shrunk-resources outputs), so the release
-    // job builds the bundle with -Pandroid.enableAbiSplits=false.
+    // Splits are strictly for APKs: a combined `bundleRelease
+    // assembleRelease` with splits + shrinkResources fails (multiple
+    // shrunk-resources outputs break buildReleasePreBundle,
+    // issuetracker 402800800 — AGP otherwise ignores splits for
+    // bundles). The release job builds the bundle with
+    // -Pandroid.enableAbiSplits=false.
     def enableAbiSplits = (findProperty('android.enableAbiSplits') ?: 'true').toBoolean()
     splits {
         abi {
