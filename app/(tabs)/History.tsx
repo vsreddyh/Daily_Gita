@@ -106,9 +106,9 @@ export default function History(): React.JSX.Element {
     return s === "" ? entry.time : `${entry.time} · ${s}`;
   };
 
-  const dayLabel = (date: string, index: number): string => {
-    if (index === 0 && isToday(date)) return "Today";
-    if (index === 1 && isYesterday(date)) return "Yesterday";
+  const dayLabel = (date: string): string => {
+    if (isToday(date)) return "Today";
+    if (isYesterday(date)) return "Yesterday";
     return date;
   };
 
@@ -155,7 +155,7 @@ export default function History(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
-          {dates.map((date: string, di: number) => (
+          {dates.map((date: string) => (
             <Box key={date} className="mb-5">
               <Text
                 className="mb-2.5 ml-1"
@@ -166,7 +166,7 @@ export default function History(): React.JSX.Element {
                   lineHeight: 26,
                 }}
               >
-                {dayLabel(date, di)}
+                {dayLabel(date)}
               </Text>
               <Card
                 className="gap-0 overflow-hidden rounded-[18px] border p-0 shadow-none"

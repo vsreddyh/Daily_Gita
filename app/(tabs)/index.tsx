@@ -86,6 +86,11 @@ export default function Home(): React.JSX.Element {
     let cancelled = false;
     void (async (): Promise<void> => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
+      // Always resolve the verse of the day so the badge is correct even
+      // on deep-link cold starts (widget/notification taps at VOTD).
+      const today = await getVerseOfDay();
+      if (cancelled) return;
+      if (today) setTodayKey(`${today.chapter}.${today.verse}`);
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
       if (!Number.isInteger(ch) && !Number.isInteger(vs) && initialized.current) {
@@ -99,18 +104,14 @@ export default function Home(): React.JSX.Element {
         return;
       }
       if (!cancelled) {
-        const today = await getVerseOfDay();
-        if (!cancelled) {
-          if (today) {
-            initialized.current = true;
-            setError(null);
-            setVerse(today);
-            setTodayKey(`${today.chapter}.${today.verse}`);
-            lastRecorded.current = `${today.chapter}.${today.verse}`;
-            await recordVisit(today.chapter, today.verse, "today");
-          } else {
-            setError("Could not load verses from the database.");
-          }
+        if (today) {
+          initialized.current = true;
+          setError(null);
+          setVerse(today);
+          lastRecorded.current = `${today.chapter}.${today.verse}`;
+          await recordVisit(today.chapter, today.verse, "today");
+        } else {
+          setError("Could not load verses from the database.");
         }
       }
     })();

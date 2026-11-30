@@ -18,7 +18,7 @@ import { palette } from "../../components/theme";
 
 export default function Search(): React.JSX.Element {
   const router = useRouter();
-  const { searchVerses } = useDB();
+  const { getVerse, searchVerses } = useDB();
   const [query, setQuery] = useState<string>("");
   const [suggestions, setSuggestions] = useState<SearchHit[]>([]);
   const [hasMore, setHasMore] = useState<boolean>(false);
@@ -64,15 +64,25 @@ export default function Search(): React.JSX.Element {
     const gen = ++searchGen.current;
     const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
     if (match) {
-      // Keep the typed verse on failure so a typo can be fixed in place.
+      // Validate before navigating: a bad verse keeps the typed query
+      // so a typo can be fixed in place.
+      const v = await getVerse(Number(match[1]), Number(match[2]));
+      if (searchGen.current !== gen) {
+        return;
+      }
       setSuggestions([]);
       setHasMore(false);
       setSearching(false);
-      setQuery("");
-      router.push({
-        pathname: "/",
-        params: { chapter: String(match[1]), verse: String(match[2]), from: "jump" },
-      });
+      if (v) {
+        setQuery("");
+        setError(null);
+        router.push({
+          pathname: "/",
+          params: { chapter: String(match[1]), verse: String(match[2]), from: "jump" },
+        });
+      } else {
+        setError(`No verse ${match[1]}.${match[2]} — check the chapter and verse.`);
+      }
       return;
     }
     // Bare chapter digits ("2", "2.") list the chapter like the live
