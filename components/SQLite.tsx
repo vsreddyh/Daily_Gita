@@ -169,10 +169,17 @@ export function useDB() {
       "SELECT chapter, verse FROM verses ORDER BY rowid;",
     );
     if (rows.length === 0) return null;
-    const start = new Date(date.getFullYear(), 0, 0);
-    const dayOfYear = Math.floor(
-      (date.getTime() - start.getTime()) / 86_400_000,
-    );
+    // Calendar day-of-year (Jan 1 = 1), computed from month/day parts so
+    // DST transitions can't shift it. Matches the widget's
+    // Calendar.DAY_OF_YEAR mapping exactly; millis/86400000 division
+    // lags by one after spring-forward in DST zones.
+    const y = date.getFullYear();
+    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+    const monthDays = [
+      31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+    ];
+    let dayOfYear = date.getDate();
+    for (let m = 0; m < date.getMonth(); m++) dayOfYear += monthDays[m] ?? 0;
     const idx =
       ((dayOfYear % rows.length) + rows.length) % rows.length;
     const pick = rows[idx];
