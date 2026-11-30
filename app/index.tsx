@@ -129,18 +129,32 @@ export default function Home(): React.JSX.Element {
   };
 
   const submitSearch = async () => {
-    const match = query.trim().match(/^(\d+)\s*[.\s]\s*(\d+)$/);
+    const raw = query.trim();
+    const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
     if (match) {
       setQuery("");
       await showVerse(Number(match[1]), Number(match[2]));
       return;
     }
-    // Text query: open the top match, if any.
-    const { results } = await searchVerses(query.trim(), 1);
-    if (results.length > 0 && results[0]) {
+    if (raw.length < 2) {
+      setError("Type at least 2 characters to search.");
+      return;
+    }
+    if (raw.length > 60) {
+      setError("That search is too long — try a shorter phrase.");
+      return;
+    }
+    // Text query: open directly only on a single unambiguous match,
+    // otherwise keep the list so nothing is lost.
+    const { results, hasMore } = await searchVerses(raw, 30);
+    if (results.length === 1 && !hasMore && results[0]) {
       await pickSuggestion(results[0]);
+    } else if (results.length > 0) {
+      setSuggestions(results);
+      setHasMore(hasMore);
+      setSearching(false);
     } else {
-      setError(`No matches for "${query.trim()}"`);
+      setError(`No matches for "${raw}"`);
     }
   };
 

@@ -248,8 +248,8 @@ class GitaWidgetProvider : AppWidgetProvider() {
       else -> "eng_shloka"
     }
 
-    private fun readVerse(cursor: android.database.Cursor): WidgetVerse? {
-      if (!cursor.moveToFirst()) return null
+    /** Reads the verse at the cursor's current position. */
+    private fun readVerseAt(cursor: android.database.Cursor): WidgetVerse? {
       val rowid = cursor.getInt(0)
       val chapter = cursor.getString(1)?.toIntOrNull() ?: return null
       val verse = cursor.getString(2)?.toIntOrNull() ?: return null
@@ -257,6 +257,11 @@ class GitaWidgetProvider : AppWidgetProvider() {
       text = text.replace(Regex("\\s+"), " ").trim()
       if (text.length > 200) text = text.take(197).trimEnd() + "…"
       return WidgetVerse(text, "Chapter $chapter · Verse $verse", chapter, verse, rowid)
+    }
+
+    private fun readVerse(cursor: android.database.Cursor): WidgetVerse? {
+      if (!cursor.moveToFirst()) return null
+      return readVerseAt(cursor)
     }
 
     private fun queryVerse(db: SQLiteDatabase, offset: Int): WidgetVerse? {
@@ -343,28 +348,62 @@ class GitaWidgetProvider : AppWidgetProvider() {
     }
 
     /**
-     * Step to the neighbouring verse in rowid order (same order the app
-     * uses for prev/next), wrapping around. Falls back to the verse of
-     * the day when the cached verse's position is unknown.
+     * Step to the neighbouring verse in true rowid order (same order the
+     * app uses), wrapping around. Falls back to the verse of the day when
+     * the cached verse's position is unknown. Rowids are NOT assumed
+     * contiguous: neighbours are queried by rowid, not by offset.
      */
     private fun stepVerse(context: Context, dir: Int) {
       val db = openDb(context) ?: return
       try {
-        val count = verseCount(db)
-        if (count == 0) return
         val rowid = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
           .getInt(KEY_ROWID, -1)
         val fresh = if (rowid < 0) {
+          val count = verseCount(db)
+          if (count == 0) return
           queryVerse(db, Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % count)
         } else {
-          // rowid is 1-based; OFFSET is 0-based.
-          val offset = (rowid - 1 + dir + count) % count
-          queryVerse(db, offset)
+          neighbourVerse(db, rowid, dir)
         }
         if (fresh != null) saveVerse(context, fresh)
       } catch (e: Exception) {
       } finally {
         try { db.close() } catch (_: Exception) {}
+      }
+    }
+
+    /** Next (dir >= 0) / previous rowid, wrapping at the ends. */
+    private fun neighbourVerse(db: SQLiteDatabase, rowid: Int, dir: Int): WidgetVerse? {
+      val near = if (dir >= 0) {
+        db.rawQuery(
+          "SELECT rowid, chapter, verse, ${shlokaColumn(readLanguage(db))} FROM verses WHERE rowid > ? ORDER BY rowid ASC LIMIT 1",
+          arrayOf(rowid.toString())
+        )
+      } else {
+        db.rawQuery(
+          "SELECT rowid, chapter, verse, ${shlokaColumn(readLanguage(db))} FROM verses WHERE rowid < ? ORDER BY rowid DESC LIMIT 1",
+          arrayOf(rowid.toString())
+        )
+      }
+      try {
+        if (near.moveToFirst()) return readVerseAt(near)
+      } finally {
+        try { near.close() } catch (_: Exception) {}
+      }
+      // Wrap: first row going forward, last row going back.
+      val edge = if (dir >= 0) {
+        db.rawQuery(
+          "SELECT rowid, chapter, verse, ${shlokaColumn(readLanguage(db))} FROM verses ORDER BY rowid ASC LIMIT 1", null
+        )
+      } else {
+        db.rawQuery(
+          "SELECT rowid, chapter, verse, ${shlokaColumn(readLanguage(db))} FROM verses ORDER BY rowid DESC LIMIT 1", null
+        )
+      }
+      try {
+        return readVerseAt(edge)
+      } finally {
+        try { edge.close() } catch (_: Exception) {}
       }
     }
 

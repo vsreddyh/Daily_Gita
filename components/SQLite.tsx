@@ -31,6 +31,45 @@ function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+/**
+ * One-line preview centred on the query match. Word-meanings come back
+ * as raw JSON, so surface the first matching "word — meaning" entry
+ * instead of the JSON itself.
+ */
+function buildPreview(matched: string, query: string): string {
+  const text = matched.replace(/\s+/g, " ").trim();
+  if (text === "") return "";
+  const q = query.toLowerCase();
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("{")) {
+    try {
+      const obj = JSON.parse(trimmed) as unknown;
+      if (obj && typeof obj === "object") {
+        for (const [word, meaning] of Object.entries(obj)) {
+          const entry = `${word} — ${String(meaning)}`;
+          if (entry.toLowerCase().includes(q)) {
+            return entry.length > 100 ? `${entry.slice(0, 97).trimEnd()}…` : entry;
+          }
+        }
+        // Valid word-meanings JSON but no single entry contains the
+        // query (the LIKE hit was on JSON syntax): no useful preview.
+        return "";
+      }
+    } catch {
+      // Not usable JSON: fall through to plain snippet logic.
+    }
+  }
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(q);
+  if (at < 0) {
+    return text.length > 90 ? `${text.slice(0, 87).trimEnd()}…` : text;
+  }
+  const start = Math.max(0, at - 30);
+  const end = Math.min(text.length, start + 90);
+  const clipped = text.slice(start, end).trim();
+  return `${start > 0 ? "…" : ""}${clipped}${end < text.length ? "…" : ""}`;
+}
+
 export interface HistoryEntry {
   id: number;
   date: string;
@@ -175,10 +214,11 @@ export function useDB() {
           }));
         return { results, hasMore: rows.length > limit };
       }
-      // Text search: substring match across shlokas and definitions.
-      // 701 rows, so LIKE is instant; no FTS index or native rebuild needed
-      // (expo.sqlite.enableFTS stays off). Case-insensitive for Latin text
-      // via lower(); Devanagari matches as-is. Minimum 2 chars.
+      // Text search: substring match across shlokas, definitions and the
+      // word-meanings dictionary. 701 rows, so LIKE is instant; no FTS
+      // index or native rebuild needed (expo.sqlite.enableFTS stays off).
+      // Case-insensitive for Latin text via lower(); Devanagari matches
+      // as-is. Minimum 2 chars (single-char queries are noise).
       if (q.length < 2 || q.length > 60) return { results: [], hasMore: false };
       const like = `%${escapeLike(q)}%`;
       const cols = [
@@ -189,30 +229,32 @@ export function useDB() {
         "eng_def",
         "hindi_def",
         "telugu_def",
+        "eng_dict",
       ];
       const match = cols.map((c) => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join("\n             OR ");
       const first = cols
-        .map((c) => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN substr(${c}, 1, 90)`)
+        .map((c) => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN ${c}`)
         .join("\n        ");
+      const likeParams = Array<string>(cols.length * 2).fill(like);
       const rows = await db.getAllAsync<{
         chapter: string;
         verse: string;
-        preview: string | null;
+        matched: string | null;
       }>(
         `SELECT chapter, verse,
           CASE
         ${first}
             ELSE ''
-          END AS preview
+          END AS matched
          FROM verses
          WHERE ${match}
          ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
-        [...Array<string>(cols.length).fill(like), ...Array<string>(cols.length).fill(like), limit + 1],
+        [...likeParams, limit + 1],
       );
       const results: SearchHit[] = rows.slice(0, limit).map((r) => ({
         chapter: Number(r.chapter),
         verse: Number(r.verse),
-        preview: (r.preview ?? "").replace(/\s+/g, " ").trim(),
+        preview: buildPreview(r.matched ?? "", q),
       }));
       return { results, hasMore: rows.length > limit };
     } catch (error) {
