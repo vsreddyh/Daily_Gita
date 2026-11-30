@@ -136,11 +136,14 @@ export default function Home(): React.JSX.Element {
       return;
     }
     // A live debounce may still be pending: cancel it so its 8-row result
-    // cannot overwrite the 30-row submit result arriving later.
+    // cannot overwrite the 30-row submit result arriving later. The
+    // generation bump below additionally discards a live fetch that has
+    // already started.
     if (liveTimer.current !== null) {
       clearTimeout(liveTimer.current);
       liveTimer.current = null;
     }
+    const gen = ++searchGen.current;
     const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
     if (match) {
       // Keep the typed verse on failure so a typo can be fixed in place,
@@ -177,8 +180,12 @@ export default function Home(): React.JSX.Element {
       }
     }
     // Open directly only on a single unambiguous match, otherwise keep
-    // the list so nothing is lost.
+    // the list so nothing is lost. Discard if a newer search started
+    // while this one was in flight.
     const { results, hasMore } = await searchVerses(raw, 30);
+    if (searchGen.current !== gen) {
+      return;
+    }
     if (results.length === 1 && !hasMore && results[0]) {
       await pickSuggestion(results[0]);
     } else if (results.length > 0) {
@@ -203,10 +210,15 @@ export default function Home(): React.JSX.Element {
     return null;
   })();
 
-  // Pending live-search timer, so submit can cancel it before running
-  // its own wider query (avoids the 8-row live result overwriting the
-  // 30-row submit result when Search beats the 150ms debounce).
+  // Pending live-search timer, cancelled on submit so its 8-row result
+  // cannot overwrite the 30-row submit result when Search beats the
+  // 150ms debounce. The generation token covers fetches already
+  // in flight (see searchGen).
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Search generation token: every new live keystroke or submit bumps
+  // it; async completions that are no longer current are discarded, so a
+  // slow live fetch can never overwrite a newer submit (or vice versa).
+  const searchGen = useRef(0);
 
   useEffect(() => {
     const q = query.trim();
@@ -215,8 +227,12 @@ export default function Home(): React.JSX.Element {
     }
     const t = setTimeout(() => {
       liveTimer.current = null;
+      const gen = ++searchGen.current;
       void (async () => {
         const { results, hasMore: more } = await searchVerses(q, 8);
+        if (searchGen.current !== gen) {
+          return;
+        }
         setSuggestions(results);
         setHasMore(more);
         setSearching(false);
@@ -232,6 +248,8 @@ export default function Home(): React.JSX.Element {
   }, [query]);
 
   const pickSuggestion = async (s: VerseRef) => {
+    // Invalidate any in-flight search for the old query.
+    searchGen.current++;
     setQuery("");
     setSuggestions([]);
     setHasMore(false);

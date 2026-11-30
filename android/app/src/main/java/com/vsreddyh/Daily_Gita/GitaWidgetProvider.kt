@@ -36,6 +36,18 @@ class GitaWidgetProvider : AppWidgetProvider() {
     }
   }
 
+  override fun onAppWidgetOptionsChanged(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetId: Int,
+    newOptions: android.os.Bundle
+  ) {
+    super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+    // Resize does not trigger onUpdate: re-render so the adaptive
+    // shloka lines follow the new height immediately.
+    renderWidget(context, appWidgetManager, appWidgetId)
+  }
+
   override fun onDeleted(context: Context, appWidgetIds: IntArray) {
     super.onDeleted(context, appWidgetIds)
     // Last widget removed: drop the mirror cache so the next pin starts
