@@ -8,7 +8,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, palette } from "./theme";
 
-export function Screen({ children }: { children: ReactNode }) {
+export function Screen({ children }: { children: ReactNode }): React.JSX.Element {
   const insets = useSafeAreaInsets();
   return (
     <Box
@@ -28,7 +28,7 @@ export function TopBar({
   title: string;
   onMenu: () => void;
   right?: ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <HStack className="items-center gap-2.5 px-4 pb-1.5 pt-2.5">
       <Pressable
@@ -70,7 +70,7 @@ export function IconButton({
   name: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
   label: string;
-}) {
+}): React.JSX.Element {
   return (
     <Pressable
       onPress={onPress}
@@ -83,7 +83,7 @@ export function IconButton({
   );
 }
 
-export function Ornament() {
+export function Ornament(): React.JSX.Element {
   return (
     <HStack className="my-[18px] items-center gap-3">
       <Box
@@ -99,7 +99,7 @@ export function Ornament() {
   );
 }
 
-export function Eyebrow({ children }: { children: ReactNode }) {
+export function Eyebrow({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <Text
       style={{
@@ -115,7 +115,7 @@ export function Eyebrow({ children }: { children: ReactNode }) {
   );
 }
 
-export function ArticleScroll({ children }: { children: ReactNode }) {
+export function ArticleScroll({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <ScrollView
       contentContainerStyle={articleStyles.content}

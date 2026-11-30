@@ -19,30 +19,30 @@ export default function History(): React.JSX.Element {
   const { getHistory, clearHistory } = useDB();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<void> => {
     setEntries(await getHistory());
   }, [getHistory]);
 
   useFocusEffect(
-    useCallback(() => {
+    useCallback((): void => {
       void load();
     }, [load]),
   );
 
-  const openVerse = (entry: HistoryEntry) => {
+  const openVerse = (entry: HistoryEntry): void => {
     router.push({
       pathname: "/",
       params: { chapter: String(entry.chapter), verse: String(entry.verse) },
     });
   };
 
-  const confirmClear = () => {
+  const confirmClear = (): void => {
     Alert.alert("Clear history?", "All recorded verses will be removed.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Clear",
         style: "destructive",
-        onPress: async () => {
+        onPress: async (): Promise<void> => {
           await clearHistory();
           await load();
         },
@@ -50,7 +50,7 @@ export default function History(): React.JSX.Element {
     ]);
   };
 
-  const dates = [...new Set(entries.map((e) => e.date))];
+  const dates = [...new Set(entries.map((e: HistoryEntry) => e.date))];
 
   return (
     <Screen>
@@ -96,7 +96,7 @@ export default function History(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
-          {dates.map((date) => (
+          {dates.map((date: string) => (
             <Box key={date} className="mb-5">
               <Text
                 className="mb-2.5 ml-1"
@@ -117,11 +117,11 @@ export default function History(): React.JSX.Element {
                 }}
               >
                 {entries
-                  .filter((e) => e.date === date)
-                  .map((e, i, arr) => (
+                  .filter((e: HistoryEntry) => e.date === date)
+                  .map((e: HistoryEntry, i: number, arr: HistoryEntry[]) => (
                     <Pressable
                       key={e.id}
-                      onPress={() => openVerse(e)}
+                      onPress={(): void => openVerse(e)}
                       className="flex-row items-center gap-2 px-[18px] py-3.5"
                       style={{
                         borderBottomWidth:

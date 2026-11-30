@@ -20,15 +20,14 @@ interface Props {
  * fades in, the title rises into place, holds, then everything lifts away to
  * reveal the app. Tapping skips.
  */
-export default function SplashScreen({ onDone }: Props) {
-  const mountedAt = useRef(0);
+export default function SplashScreen({ onDone }: Props): React.JSX.Element {
   // Stable animated values without touching refs during render.
   const [bgOpacity] = useState(() => new Animated.Value(0));
   const [titleOpacity] = useState(() => new Animated.Value(0));
   const [veilOpacity] = useState(() => new Animated.Value(0));
   const [animDone, setAnimDone] = useState(false);
   const doneRef = useRef(false);
-  const finish = (cb: () => void) => {
+  const finish = (cb: () => void): void => {
     if (!doneRef.current) {
       doneRef.current = true;
       cb();
@@ -58,10 +57,12 @@ export default function SplashScreen({ onDone }: Props) {
         useNativeDriver: true,
       }),
     ]);
-    anim.start(({ finished }) => {
+    anim.start(({ finished }: { finished: boolean }): void => {
       if (finished) setAnimDone(true);
     });
-    return () => anim.stop();
+    return (): void => {
+      anim.stop();
+    };
   }, [bgOpacity, titleOpacity, veilOpacity]);
 
   useEffect(() => {
@@ -69,21 +70,17 @@ export default function SplashScreen({ onDone }: Props) {
   }, [animDone, onDone]);
 
   useEffect(() => {
-    mountedAt.current = Date.now();
-    console.log("[splash] mounted");
-    return () => console.log("[splash] unmounted after", Date.now() - mountedAt.current, "ms");
-  }, []);
-
-  useEffect(() => {
     const t = setTimeout(() => finish(onDone), 9000);
-    return () => clearTimeout(t);
+    return (): void => {
+      clearTimeout(t);
+    };
   }, [onDone]);
 
   return (
     <Pressable
       className="flex-1"
       style={{ backgroundColor: palette.bgDeep }}
-      onPress={() => finish(onDone)}
+      onPress={(): void => finish(onDone)}
     >
       <Animated.Image
         source={require("../assets/images/BG.jpg") as ImageSourcePropType}

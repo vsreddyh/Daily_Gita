@@ -25,27 +25,27 @@ function isLanguage(value: string | null): value is Language {
   return value === "en" || value === "hi" || value === "te";
 }
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
+export function LanguageProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const { getSetting, setSetting, getVerseForDate } = useDB();
   const [language, setLanguageState] = useState<Language>("en");
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    void (async (): Promise<void> => {
       const saved = await getSetting("language");
       if (!cancelled && isLanguage(saved)) {
         setLanguageState(saved);
       }
     })();
-    return () => {
+    return (): void => {
       cancelled = true;
     };
   }, [getSetting]);
 
   const setLanguage = useCallback(
-    (lang: Language) => {
+    (lang: Language): void => {
       setLanguageState(lang);
-      void (async () => {
+      void (async (): Promise<void> => {
         await setSetting("language", lang);
         // Notification bodies are rendered in the saved language, so rebuild
         // the schedule whenever the user switches.

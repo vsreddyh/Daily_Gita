@@ -34,11 +34,25 @@ export function normalizeNumericQuery(raw: string): string {
 }
 
 function escapeLike(s: string): string {
-  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+  return s.replace(/[\\%_]/g, (c: string): string => `\\${c}`);
 }
 
-/**
- * 90-char window centred on the query match, with … affixes when trimmed.
+/** Shared search tuning, single place both live and submit paths use. */
+export const SEARCH_LIMITS = {
+  /** Live suggestion rows per keystroke. */
+  live: 8,
+  /** Submit rows (wider net; generation token guards staleness). */
+  submit: 30,
+  /** Text queries shorter/longer than this are not searched. */
+  minQuery: 2,
+  maxQuery: 60,
+  /** Snippet window centred on the match. */
+  snippet: 90,
+  /** Chars of context kept before the match. */
+  context: 30,
+} as const;
+
+/** 90-char window centred on the query match, with … affixes when trimmed.
  * Falls back to a plain prefix when the query is absent (shouldn't happen
  * for LIKE hits, but harmless if it does).
  */
@@ -46,10 +60,12 @@ function centerSnippet(text: string, q: string): string {
   const lower = text.toLowerCase();
   const at = lower.indexOf(q);
   if (at < 0) {
-    return text.length > 90 ? `${text.slice(0, 87).trimEnd()}…` : text;
+    return text.length > SEARCH_LIMITS.snippet
+      ? `${text.slice(0, SEARCH_LIMITS.snippet - 3).trimEnd()}…`
+      : text;
   }
-  const start = Math.max(0, at - 30);
-  const end = Math.min(text.length, start + 90);
+  const start = Math.max(0, at - SEARCH_LIMITS.context);
+  const end = Math.min(text.length, start + SEARCH_LIMITS.snippet);
   const clipped = text.slice(start, end).trim();
   return `${start > 0 ? "…" : ""}${clipped}${end < text.length ? "…" : ""}`;
 }
@@ -149,17 +165,28 @@ export function definitionFor(v: Verse, lang: Language): string {
 
 function todayStrings(): { date: string; time: string } {
   const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const pad = (n: number): string => String(n).padStart(2, "0");
   return {
     date: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${String(now.getFullYear()).slice(2)}`,
     time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
   };
 }
 
-export function useDB() {
+export function useDB(): {
+    getVerse: (chapter: number, verse: number) => Promise<Verse | null>;
+    searchVerses: (raw: string, limit?: number) => Promise<{ results: SearchHit[]; hasMore: boolean }>;
+    getVerseOfDay: () => Promise<Verse | null>;
+    getVerseForDate: (date: Date) => Promise<Verse | null>;
+    getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
+    recordVisit: (chapter: number, verse: number) => Promise<void>;
+    getHistory: () => Promise<HistoryEntry[]>;
+    clearHistory: () => Promise<void>;
+    getSetting: (key: string) => Promise<string | null>;
+    setSetting: (key: string, value: string) => Promise<void>;
+  } {
   const db = useSQLiteContext();
 
-  const ensureSettingsTable = async () => {
+  const ensureSettingsTable = async (): Promise<void> => {
     await db.execAsync(
       "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);",
     );
@@ -194,7 +221,7 @@ export function useDB() {
    */
   const searchVerses = async (
     raw: string,
-    limit = 30,
+    limit: number = 30,
   ): Promise<{ results: SearchHit[]; hasMore: boolean }> => {
     try {
       const q = raw.trim();
@@ -226,7 +253,7 @@ export function useDB() {
         }
         const results = rows
           .slice(0, limit)
-          .map((r) => ({
+          .map((r: { chapter: string; verse: string }) => ({
             chapter: Number(r.chapter),
             verse: Number(r.verse),
             preview: "",
@@ -240,7 +267,9 @@ export function useDB() {
       // as-is. Minimum 2 chars (single-char queries are noise). The dict
       // is raw JSON, so pure-punctuation queries skip it — otherwise
       // '": "'-style syntax would match nearly every row for no reason.
-      if (q.length < 2 || q.length > 60) return { results: [], hasMore: false };
+      if (q.length < SEARCH_LIMITS.minQuery || q.length > SEARCH_LIMITS.maxQuery) {
+        return { results: [], hasMore: false };
+      }
       const like = `%${escapeLike(q)}%`;
       const textCols = [
         "eng_shloka",
@@ -253,9 +282,9 @@ export function useDB() {
       ];
       const hasWordChar = /[A-Za-z0-9\u00C0-\uD7FF\uE000-\uFFFF]/.test(q);
       const cols = hasWordChar ? [...textCols, "eng_dict"] : textCols;
-      const match = cols.map((c) => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join("\n             OR ");
+      const match = cols.map((c: string): string => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join("\n             OR ");
       const first = cols
-        .map((c) => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN ${c}`)
+        .map((c: string): string => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN ${c}`)
         .join("\n        ");
       const likeParams = Array<string>(cols.length * 2).fill(like);
       const rows = await db.getAllAsync<{
@@ -273,7 +302,7 @@ export function useDB() {
          ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
         [...likeParams, limit + 1],
       );
-      const results: SearchHit[] = rows.slice(0, limit).map((r) => ({
+      const results: SearchHit[] = rows.slice(0, limit).map((r: { chapter: string; verse: string; matched: string | null }) => ({
         chapter: Number(r.chapter),
         verse: Number(r.verse),
         preview: buildPreview(r.matched ?? "", q),
@@ -324,7 +353,7 @@ export function useDB() {
         "SELECT chapter, verse FROM verses ORDER BY rowid;",
       );
       const i = rows.findIndex(
-        (r) => Number(r.chapter) === chapter && Number(r.verse) === verse,
+        (r: { chapter: string; verse: string }): boolean => Number(r.chapter) === chapter && Number(r.verse) === verse,
       );
       if (i === -1 || rows.length === 0) return null;
       const n = rows[(i + dir + rows.length) % rows.length];
@@ -335,7 +364,7 @@ export function useDB() {
     }
   };
 
-  const recordVisit = async (chapter: number, verse: number) => {
+  const recordVisit = async (chapter: number, verse: number): Promise<void> => {
     try {
       const last = await db.getFirstAsync<{ chapter: string; verse: string }>(
         "SELECT chapter, verse FROM history ORDER BY rowid DESC LIMIT 1;",
@@ -370,7 +399,7 @@ export function useDB() {
         chapter: string;
         verse: string;
       }>("SELECT rowid, date, time, chapter, verse FROM history ORDER BY rowid DESC LIMIT 2000;");
-      return rows.map((r) => ({
+      return rows.map((r: { rowid: number; date: string; time: string; chapter: string; verse: string }) => ({
         id: r.rowid,
         date: r.date,
         time: r.time,
@@ -383,7 +412,7 @@ export function useDB() {
     }
   };
 
-  const clearHistory = async () => {
+  const clearHistory = async (): Promise<void> => {
     try {
       await db.runAsync("DELETE FROM history;");
     } catch (error) {
@@ -405,7 +434,7 @@ export function useDB() {
     }
   };
 
-  const setSetting = async (key: string, value: string) => {
+  const setSetting = async (key: string, value: string): Promise<void> => {
     try {
       await ensureSettingsTable();
       await db.runAsync(

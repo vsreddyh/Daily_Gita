@@ -30,7 +30,7 @@ module.exports = [
       "@typescript-eslint/typedef": [
         "warn",
         {
-          variableDeclaration: true,
+          variableDeclaration: false,
           arrowParameter: true,
           propertyDeclaration: true,
           parameter: true,

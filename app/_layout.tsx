@@ -29,7 +29,7 @@ import { fonts, palette } from "../components/theme";
 export default function RootLayout(): React.JSX.Element {
   const router = useRouter();
 
-  const openFromNotification = (data: unknown) => {
+  const openFromNotification = (data: unknown): void => {
     if (typeof data !== "object" || data === null) return;
     const record = data as Record<string, unknown>;
     const ch = Number(record.chapter);
@@ -42,7 +42,7 @@ export default function RootLayout(): React.JSX.Element {
     }
   };
 
-  useEffect(() => {
+  useEffect((): void | (() => void) => {
     Notifications.setNotificationHandler({
       handleNotification: () =>
         Promise.resolve({
@@ -54,14 +54,14 @@ export default function RootLayout(): React.JSX.Element {
     });
 
     let sub: Notifications.EventSubscription | undefined;
-    void (async () => {
+    void (async (): Promise<void> => {
       try {
         const last = await Notifications.getLastNotificationResponseAsync();
         if (last) {
           openFromNotification(last.notification.request.content.data);
         }
         sub = Notifications.addNotificationResponseReceivedListener(
-          (response) => {
+          (response: Notifications.NotificationResponse): void => {
             openFromNotification(response.notification.request.content.data);
           },
         );
@@ -69,13 +69,13 @@ export default function RootLayout(): React.JSX.Element {
         console.log("[notifications] response listener failed", e);
       }
     })();
-    return () => {
+    return (): void => {
       sub?.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    void (async () => {
+  useEffect((): void => {
+    void (async (): Promise<void> => {
       try {
         await Font.loadAsync({
           Marcellus: require("./../assets/fonts/Marcellus-Regular.ttf") as number,
@@ -141,7 +141,7 @@ function CustomDrawerContent(
     name: string,
     label: string,
     icon: React.JSX.Element,
-  ) => {
+  ): React.JSX.Element => {
     const focused = active === name;
     return (
       <Pressable

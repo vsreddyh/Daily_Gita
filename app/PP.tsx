@@ -65,7 +65,7 @@ export default function PP(): React.JSX.Element {
       />
       <ArticleScroll>
         <Text style={articleStyles.updated}>{UPDATED}</Text>
-        {SECTIONS.map((s) => (
+        {SECTIONS.map((s: { h: string; p: string }) => (
           <Box key={s.h}>
             <Text style={articleStyles.h2}>{s.h}</Text>
             <Text style={articleStyles.p}>{s.p}</Text>

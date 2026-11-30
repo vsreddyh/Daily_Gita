@@ -22,6 +22,7 @@ import {
   type Verse,
   type SearchHit,
   normalizeNumericQuery,
+  SEARCH_LIMITS,
   type VerseRef,
 } from "../components/SQLite";
 import { resyncNotifications } from "../components/notifications";
@@ -56,12 +57,12 @@ export default function Home(): React.JSX.Element {
     }
   }, [verse, language]);
 
-  const openDrawer = () => {
+  const openDrawer = (): void => {
     navigation.dispatch(DrawerActions.openDrawer());
   };
 
   const showVerse = useCallback(
-    async (chapter: number, verseNum: number, record = true): Promise<boolean> => {
+    async (chapter: number, verseNum: number, record: boolean = true): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
@@ -83,7 +84,7 @@ export default function Home(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    void (async (): Promise<void> => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
@@ -112,15 +113,15 @@ export default function Home(): React.JSX.Element {
         }
       }
     })();
-    return () => {
+    return (): void => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.chapter, params.verse]);
 
-  const step = (dir: 1 | -1) => {
+  const step = (dir: 1 | -1): void => {
     if (!verse) return;
-    void (async () => {
+    void (async (): Promise<void> => {
       const adj = await getAdjacentVerse(verse.chapter, verse.verse, dir);
       if (adj === null) {
         setError("Verse not found.");
@@ -130,7 +131,7 @@ export default function Home(): React.JSX.Element {
     })();
   };
 
-  const submitSearch = async () => {
+  const submitSearch = async (): Promise<void> => {
     const raw = query.trim();
     if (raw === "") {
       return;
@@ -160,7 +161,7 @@ export default function Home(): React.JSX.Element {
       }
       return;
     }
-    const fail = (message: string) => {
+    const fail = (message: string): void => {
       // Never leave a stale dropdown or a stuck spinner under an error.
       setSuggestions([]);
       setHasMore(false);
@@ -170,11 +171,11 @@ export default function Home(): React.JSX.Element {
     // Bare chapter digits ("2", "2.") list the chapter like the live
     // path does; length guards are text-only.
     if (!/^\d+(\.\d*)?$/.test(normalizeNumericQuery(raw))) {
-      if (raw.length < 2) {
+      if (raw.length < SEARCH_LIMITS.minQuery) {
         fail("Type at least 2 characters to search.");
         return;
       }
-      if (raw.length > 60) {
+      if (raw.length > SEARCH_LIMITS.maxQuery) {
         fail("That search is too long — try a shorter phrase.");
         return;
       }
@@ -182,7 +183,7 @@ export default function Home(): React.JSX.Element {
     // Open directly only on a single unambiguous match, otherwise keep
     // the list so nothing is lost. Discard if a newer search started
     // while this one was in flight.
-    const { results, hasMore } = await searchVerses(raw, 30);
+    const { results, hasMore } = await searchVerses(raw, SEARCH_LIMITS.submit);
     if (searchGen.current !== gen) {
       return;
     }
@@ -200,13 +201,13 @@ export default function Home(): React.JSX.Element {
   // Live-typing guard message: short/long text queries are not searched
   // (searchVerses returns empty), so say why instead of "No matches".
   // Numeric queries always search (single digit = whole chapter).
-  const lengthHint = (() => {
+  const lengthHint = ((): string | null => {
     const qq = query.trim();
     if (qq === "" || /^\d+(\.\d*)?$/.test(normalizeNumericQuery(qq))) {
       return null;
     }
-    if (qq.length < 2) return "Type at least 2 characters to search.";
-    if (qq.length > 60) return "That search is too long — try a shorter phrase.";
+    if (qq.length < SEARCH_LIMITS.minQuery) return "Type at least 2 characters to search.";
+    if (qq.length > SEARCH_LIMITS.maxQuery) return "That search is too long — try a shorter phrase.";
     return null;
   })();
 
@@ -225,11 +226,11 @@ export default function Home(): React.JSX.Element {
     if (q === "") {
       return;
     }
-    const t = setTimeout(() => {
+    const t = setTimeout((): void => {
       liveTimer.current = null;
       const gen = ++searchGen.current;
-      void (async () => {
-        const { results, hasMore: more } = await searchVerses(q, 8);
+      void (async (): Promise<void> => {
+        const { results, hasMore: more } = await searchVerses(q, SEARCH_LIMITS.live);
         if (searchGen.current !== gen) {
           return;
         }
@@ -239,7 +240,7 @@ export default function Home(): React.JSX.Element {
       })();
     }, 150);
     liveTimer.current = t;
-    return () => {
+    return (): void => {
       clearTimeout(t);
       if (liveTimer.current === t) liveTimer.current = null;
     };
@@ -247,7 +248,7 @@ export default function Home(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  const pickSuggestion = async (s: VerseRef) => {
+  const pickSuggestion = async (s: VerseRef): Promise<void> => {
     // Clearing the query hides the dropdown, so a late live completion
     // for the old query lands invisible — no invalidation needed here.
     setQuery("");
@@ -301,7 +302,7 @@ export default function Home(): React.JSX.Element {
             placeholder="Search · e.g. karma, योग, or 2.11"
             placeholderTextColor={palette.inkFaint}
             value={query}
-            onChangeText={(text) => {
+            onChangeText={(text: string): void => {
               setQuery(text);
               if (text.trim() === "") {
                 setSuggestions([]);
@@ -355,7 +356,7 @@ export default function Home(): React.JSX.Element {
               {lengthHint ?? "No matches — try e.g. karma or 2.11"}
             </Text>
           ) : (
-            suggestions.map((s, i) => (
+            suggestions.map((s: SearchHit, i: number) => (
               <Pressable
                 key={`${s.chapter}.${s.verse}`}
                 onPress={() => pickSuggestion(s)}
@@ -537,7 +538,7 @@ export default function Home(): React.JSX.Element {
               >
                 Word Meanings
               </Text>
-              {Object.entries(verse.engDict).map(([word, meaning], i, arr) => (
+              {Object.entries(verse.engDict).map(([word, meaning]: [string, string], i: number, arr: [string, string][]) => (
                 <HStack
                   key={word}
                   className="gap-3 py-2.5"
