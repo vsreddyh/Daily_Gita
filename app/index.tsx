@@ -21,6 +21,7 @@ import {
   useDB,
   type Verse,
   type SearchHit,
+  normalizeNumericQuery,
   type VerseRef,
 } from "../components/SQLite";
 import { resyncNotifications } from "../components/notifications";
@@ -131,6 +132,15 @@ export default function Home(): React.JSX.Element {
 
   const submitSearch = async () => {
     const raw = query.trim();
+    if (raw === "") {
+      return;
+    }
+    // A live debounce may still be pending: cancel it so its 8-row result
+    // cannot overwrite the 30-row submit result arriving later.
+    if (liveTimer.current !== null) {
+      clearTimeout(liveTimer.current);
+      liveTimer.current = null;
+    }
     const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
     if (match) {
       // Keep the typed verse on failure so a typo can be fixed in place,
@@ -156,7 +166,7 @@ export default function Home(): React.JSX.Element {
     };
     // Bare chapter digits ("2", "2.") list the chapter like the live
     // path does; length guards are text-only.
-    if (!/^\d+(\.\d*)?$/.test(raw.replace(/\s+/g, "."))) {
+    if (!/^\d+(\.\d*)?$/.test(normalizeNumericQuery(raw))) {
       if (raw.length < 2) {
         fail("Type at least 2 characters to search.");
         return;
@@ -185,7 +195,7 @@ export default function Home(): React.JSX.Element {
   // Numeric queries always search (single digit = whole chapter).
   const lengthHint = (() => {
     const qq = query.trim();
-    if (qq === "" || /^\d+(\.\d*)?$/.test(qq.replace(/\s+/g, "."))) {
+    if (qq === "" || /^\d+(\.\d*)?$/.test(normalizeNumericQuery(qq))) {
       return null;
     }
     if (qq.length < 2) return "Type at least 2 characters to search.";
@@ -193,12 +203,18 @@ export default function Home(): React.JSX.Element {
     return null;
   })();
 
+  // Pending live-search timer, so submit can cancel it before running
+  // its own wider query (avoids the 8-row live result overwriting the
+  // 30-row submit result when Search beats the 150ms debounce).
+  const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     const q = query.trim();
     if (q === "") {
       return;
     }
     const t = setTimeout(() => {
+      liveTimer.current = null;
       void (async () => {
         const { results, hasMore: more } = await searchVerses(q, 8);
         setSuggestions(results);
@@ -206,7 +222,11 @@ export default function Home(): React.JSX.Element {
         setSearching(false);
       })();
     }, 150);
-    return () => clearTimeout(t);
+    liveTimer.current = t;
+    return () => {
+      clearTimeout(t);
+      if (liveTimer.current === t) liveTimer.current = null;
+    };
     // searchVerses is stable in practice (same db); including it would retrigger every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);

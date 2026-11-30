@@ -27,6 +27,12 @@ export interface SearchHit extends VerseRef {
   preview: string;
 }
 
+/** Collapse separators so "2 11", "2.11" and "2 . 11" all read as
+ * chapter.verse. Single place both live search and submit use. */
+export function normalizeNumericQuery(raw: string): string {
+  return raw.replace(/\s*\.\s*/g, ".").replace(/\s+/g, ".");
+}
+
 function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
@@ -193,7 +199,7 @@ export function useDB() {
     try {
       const q = raw.trim();
       if (q === "") return { results: [], hasMore: false };
-      const numeric = q.replace(/\s+/g, ".");
+      const numeric = normalizeNumericQuery(q);
       if (/^\d+(\.\d*)?$/.test(numeric)) {
         let rows: { chapter: string; verse: string }[];
         if (numeric.includes(".")) {
