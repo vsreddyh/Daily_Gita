@@ -139,6 +139,8 @@ export default function Home(): React.JSX.Element {
       }
       return;
     }
+    // Length guards apply to text only: numeric queries ("2", long digit
+    // strings) search as-is, exactly like the live path.
     if (raw.length < 2) {
       setError("Type at least 2 characters to search.");
       return;

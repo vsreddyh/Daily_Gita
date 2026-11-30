@@ -162,11 +162,12 @@ class GitaWidgetProvider : AppWidgetProvider() {
       val views = RemoteViews(context.packageName, R.layout.gita_widget)
       views.setTextViewText(R.id.widget_shloka, text ?: "Open Daily Gita to begin.")
       views.setTextViewText(R.id.widget_ref, reference ?: "Daily Gita")
-      // Shorter widgets get fewer shloka lines so the buttons stay visible.
+      // Taller widgets get more shloka lines; the default height keeps
+      // the 5 from the layout so the buttons stay visible.
       try {
         val minH = manager.getAppWidgetOptions(appWidgetId)
           .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-        views.setInt(R.id.widget_shloka, "setMaxLines", if (minH < 110) 3 else 5)
+        views.setInt(R.id.widget_shloka, "setMaxLines", if (minH >= 180) 8 else 5)
       } catch (e: Exception) {
       }
       // Tapping the verse opens it in the app via the dailygita:// scheme

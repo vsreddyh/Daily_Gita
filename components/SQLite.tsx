@@ -32,9 +32,26 @@ function escapeLike(s: string): string {
 }
 
 /**
+ * 90-char window centred on the query match, with … affixes when trimmed.
+ * Falls back to a plain prefix when the query is absent (shouldn't happen
+ * for LIKE hits, but harmless if it does).
+ */
+function centerSnippet(text: string, q: string): string {
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(q);
+  if (at < 0) {
+    return text.length > 90 ? `${text.slice(0, 87).trimEnd()}…` : text;
+  }
+  const start = Math.max(0, at - 30);
+  const end = Math.min(text.length, start + 90);
+  const clipped = text.slice(start, end).trim();
+  return `${start > 0 ? "…" : ""}${clipped}${end < text.length ? "…" : ""}`;
+}
+
+/**
  * One-line preview centred on the query match. Word-meanings come back
  * as raw JSON, so surface the first matching "word — meaning" entry
- * instead of the JSON itself.
+ * (centred like any other snippet) instead of the JSON itself.
  */
 function buildPreview(matched: string, query: string): string {
   const text = matched.replace(/\s+/g, " ").trim();
@@ -48,7 +65,7 @@ function buildPreview(matched: string, query: string): string {
         for (const [word, meaning] of Object.entries(obj)) {
           const entry = `${word} — ${String(meaning)}`;
           if (entry.toLowerCase().includes(q)) {
-            return entry.length > 100 ? `${entry.slice(0, 97).trimEnd()}…` : entry;
+            return centerSnippet(entry, q);
           }
         }
         // Valid word-meanings JSON but no single entry contains the
@@ -59,15 +76,7 @@ function buildPreview(matched: string, query: string): string {
       // Not usable JSON: fall through to plain snippet logic.
     }
   }
-  const lower = text.toLowerCase();
-  const at = lower.indexOf(q);
-  if (at < 0) {
-    return text.length > 90 ? `${text.slice(0, 87).trimEnd()}…` : text;
-  }
-  const start = Math.max(0, at - 30);
-  const end = Math.min(text.length, start + 90);
-  const clipped = text.slice(start, end).trim();
-  return `${start > 0 ? "…" : ""}${clipped}${end < text.length ? "…" : ""}`;
+  return centerSnippet(text, q);
 }
 
 export interface HistoryEntry {
