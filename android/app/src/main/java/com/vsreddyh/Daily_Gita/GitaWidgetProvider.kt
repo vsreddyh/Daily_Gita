@@ -16,7 +16,8 @@ import java.util.Calendar
  * Home-screen widget mirroring the app's verse. A fresh pin with an empty
  * cache, or any update on a new day, starts at the verse of the day;
  * in-app navigation pushes the viewed verse for the rest of the day.
- * Tapping anywhere on the widget opens its verse in the app; the New
+ * Tapping the verse or widget background opens its verse in the app
+ * (the New verse button refreshes instead); the New
  * verse button picks a random verse straight from the bundled gita.db
  * (no need to open the app) — the random pick then persists until the
  * next app view or midnight rollover.
