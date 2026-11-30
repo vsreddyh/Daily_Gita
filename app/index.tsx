@@ -1,68 +1,68 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ScrollView,
-  type TextInputInstance,
-} from "react-native";
+import { Alert, ScrollView, Share } from "react-native";
 import { Box } from "../components/gluestack/box";
 import { HStack } from "../components/gluestack/hstack";
 import { Text } from "../components/gluestack/text";
 import { Heading } from "../components/gluestack/heading";
 import { Pressable } from "../components/gluestack/pressable";
-import { Input, InputField } from "../components/gluestack/input";
 import { Spinner } from "../components/gluestack/spinner";
 import { Card } from "../components/gluestack/card";
-import { useLocalSearchParams, useNavigation } from "expo-router";
-import { DrawerActions } from "@react-navigation/native";
+import { useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { NavigationProp } from "../types/customTypes";
 import {
   definitionFor,
   shlokaFor,
   useDB,
   type Verse,
-  type SearchHit,
-  normalizeNumericQuery,
-  SEARCH_LIMITS,
-  type VerseRef,
 } from "../components/SQLite";
 import { resyncNotifications } from "../components/notifications";
 import { pushVerseToWidget } from "../components/widget";
 import { useLanguage } from "../components/LanguageContext";
-import { Eyebrow, IconButton, Ornament, Screen, TopBar } from "../components/ui";
+import { Eyebrow, Ornament, Screen, TopBar } from "../components/ui";
 import { fonts, palette } from "../components/theme";
 import SplashScreen from "../components/SplashScreen";
 
+/** First sentence of the definition, as the headline takeaway. */
+function takeawayFor(verse: Verse): string {
+  const def = definitionFor(verse, "en").replace(/\s+/g, " ").trim();
+  const first = def.split(/(?<=[.!?])\s/)[0] ?? def;
+  return first.length > 90 ? `${first.slice(0, 87).trimEnd()}…` : first;
+}
+
+function todayLine(): string {
+  return new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+}
+
 export default function Home(): React.JSX.Element {
-  const navigation = useNavigation<NavigationProp>();
-  const params = useLocalSearchParams<{ chapter?: string; verse?: string }>();
-  const { getVerse, searchVerses, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
+  const params = useLocalSearchParams<{
+    chapter?: string;
+    verse?: string;
+    from?: string;
+  }>();
+  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
     useDB();
   const { language } = useLanguage();
 
   const [verse, setVerse] = useState<Verse | null>(null);
-  const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [splashDone, setSplashDone] = useState(false);
-  const [suggestions, setSuggestions] = useState<SearchHit[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [searching, setSearching] = useState(false);
-  const inputRef = useRef<TextInputInstance>(null);
+  const [todayKey, setTodayKey] = useState<string | null>(null);
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
-  useEffect(() => {
+  useEffect((): void => {
     if (verse) {
       void pushVerseToWidget(verse, language);
     }
   }, [verse, language]);
 
-  const openDrawer = (): void => {
-    navigation.dispatch(DrawerActions.openDrawer());
-  };
-
   const showVerse = useCallback(
-    async (chapter: number, verseNum: number, record: boolean = true): Promise<boolean> => {
+    async (chapter: number, verseNum: number, record: boolean = true, source?: string): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
@@ -73,7 +73,7 @@ export default function Home(): React.JSX.Element {
       const key = `${v.chapter}.${v.verse}`;
       if (record && lastRecorded.current !== key) {
         lastRecorded.current = key;
-        await recordVisit(v.chapter, v.verse);
+        await recordVisit(v.chapter, v.verse, source ?? "link");
       } else if (lastRecorded.current === null) {
         lastRecorded.current = key;
       }
@@ -94,7 +94,7 @@ export default function Home(): React.JSX.Element {
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
         if (!cancelled) {
           initialized.current = true;
-          await showVerse(ch, vs);
+          await showVerse(ch, vs, true, typeof params.from === "string" ? params.from : "link");
         }
         return;
       }
@@ -105,8 +105,9 @@ export default function Home(): React.JSX.Element {
             initialized.current = true;
             setError(null);
             setVerse(today);
+            setTodayKey(`${today.chapter}.${today.verse}`);
             lastRecorded.current = `${today.chapter}.${today.verse}`;
-            await recordVisit(today.chapter, today.verse);
+            await recordVisit(today.chapter, today.verse, "today");
           } else {
             setError("Could not load verses from the database.");
           }
@@ -127,275 +128,30 @@ export default function Home(): React.JSX.Element {
         setError("Verse not found.");
         return;
       }
-      await showVerse(adj.chapter, adj.verse);
+      await showVerse(adj.chapter, adj.verse, true, "browse");
     })();
   };
 
-  const submitSearch = async (): Promise<void> => {
-    const raw = query.trim();
-    if (raw === "") {
-      return;
-    }
-    // A live debounce may still be pending: cancel it so its 8-row result
-    // cannot overwrite the 30-row submit result arriving later. The
-    // generation bump below additionally discards a live fetch that has
-    // already started.
-    if (liveTimer.current !== null) {
-      clearTimeout(liveTimer.current);
-      liveTimer.current = null;
-    }
-    const gen = ++searchGen.current;
-    const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
-    if (match) {
-      // Keep the typed verse on failure so a typo can be fixed in place,
-      // but never leave a stale dropdown or stuck spinner underneath.
-      if (await showVerse(Number(match[1]), Number(match[2]))) {
-        setQuery("");
-        setSuggestions([]);
-        setHasMore(false);
-        setSearching(false);
-      } else {
-        setSuggestions([]);
-        setHasMore(false);
-        setSearching(false);
-      }
-      return;
-    }
-    const fail = (message: string): void => {
-      // Never leave a stale dropdown or a stuck spinner under an error.
-      setSuggestions([]);
-      setHasMore(false);
-      setSearching(false);
-      setError(message);
-    };
-    // Bare chapter digits ("2", "2.") list the chapter like the live
-    // path does; length guards are text-only.
-    if (!/^\d+(\.\d*)?$/.test(normalizeNumericQuery(raw))) {
-      if (raw.length < SEARCH_LIMITS.minQuery) {
-        fail("Type at least 2 characters to search.");
-        return;
-      }
-      if (raw.length > SEARCH_LIMITS.maxQuery) {
-        fail("That search is too long — try a shorter phrase.");
-        return;
-      }
-    }
-    // Open directly only on a single unambiguous match, otherwise keep
-    // the list so nothing is lost. Discard if a newer search started
-    // while this one was in flight.
-    const { results, hasMore } = await searchVerses(raw, SEARCH_LIMITS.submit);
-    if (searchGen.current !== gen) {
-      return;
-    }
-    if (results.length === 1 && !hasMore && results[0]) {
-      await pickSuggestion(results[0]);
-    } else if (results.length > 0) {
-      setSuggestions(results);
-      setHasMore(hasMore);
-      setSearching(false);
-    } else {
-      fail(`No matches for "${raw}"`);
-    }
+  const shareVerse = (v: Verse): void => {
+    const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}\n\nChapter ${v.chapter} · Verse ${v.verse} — Daily Gita`;
+    void Share.share({ message: text }).catch((e: unknown) => {
+      console.log("[today] share failed", e);
+    });
   };
 
-  // Live-typing guard message: short/long text queries are not searched
-  // (searchVerses returns empty), so say why instead of "No matches".
-  // Numeric queries always search (single digit = whole chapter).
-  const lengthHint = ((): string | null => {
-    const qq = query.trim();
-    if (qq === "" || /^\d+(\.\d*)?$/.test(normalizeNumericQuery(qq))) {
-      return null;
-    }
-    if (qq.length < SEARCH_LIMITS.minQuery) return "Type at least 2 characters to search.";
-    if (qq.length > SEARCH_LIMITS.maxQuery) return "That search is too long — try a shorter phrase.";
-    return null;
-  })();
-
-  // Pending live-search timer, cancelled on submit so its 8-row result
-  // cannot overwrite the 30-row submit result when Search beats the
-  // 150ms debounce. The generation token covers fetches already
-  // in flight (see searchGen).
-  const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Search generation token: every new live keystroke or submit bumps
-  // it; async completions that are no longer current are discarded, so a
-  // slow live fetch can never overwrite a newer submit (or vice versa).
-  const searchGen = useRef(0);
-
-  useEffect(() => {
-    const q = query.trim();
-    if (q === "") {
-      return;
-    }
-    const t = setTimeout((): void => {
-      liveTimer.current = null;
-      const gen = ++searchGen.current;
-      void (async (): Promise<void> => {
-        const { results, hasMore: more } = await searchVerses(q, SEARCH_LIMITS.live);
-        if (searchGen.current !== gen) {
-          return;
-        }
-        setSuggestions(results);
-        setHasMore(more);
-        setSearching(false);
-      })();
-    }, 150);
-    liveTimer.current = t;
-    return (): void => {
-      clearTimeout(t);
-      if (liveTimer.current === t) liveTimer.current = null;
-    };
-    // searchVerses is stable in practice (same db); including it would retrigger every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
-
-  const pickSuggestion = async (s: VerseRef): Promise<void> => {
-    // Clearing the query hides the dropdown, so a late live completion
-    // for the old query lands invisible — no invalidation needed here.
-    setQuery("");
-    setSuggestions([]);
-    setHasMore(false);
-    inputRef.current?.blur();
-    await showVerse(s.chapter, s.verse);
+  const comingSoon = (name: string): void => {
+    Alert.alert(name, "Arriving in the next update.");
   };
 
   if (!splashDone) {
     return <SplashScreen onDone={() => setSplashDone(true)} />;
   }
 
+  const isToday = verse !== null && todayKey !== null && `${verse.chapter}.${verse.verse}` === todayKey;
+
   return (
     <Screen>
-      <TopBar
-        title="Daily Gita"
-        onMenu={openDrawer}
-        right={
-          <IconButton
-            name="search"
-            label="Focus search"
-            onPress={() => inputRef.current?.focus()}
-          />
-        }
-      />
-
-      <HStack
-        className="mx-5 mt-2 h-[52px] items-center gap-2 rounded-2xl border px-3.5"
-        style={{
-          backgroundColor: palette.card,
-          borderColor: "rgba(183, 186, 0, 0.25)",
-        }}
-      >
-        <Ionicons
-          name="search-outline"
-          size={18}
-          color={palette.inkFaint}
-        />
-        <Input className="h-full flex-1 rounded-none border-0 bg-transparent px-0 shadow-none dark:bg-transparent">
-          <InputField
-            // Template types the field instance as its props; at runtime
-            // the ref forwards to the underlying RN TextInput.
-            ref={
-              inputRef as unknown as React.Ref<
-                React.ComponentRef<typeof InputField>
-              >
-            }
-            autoComplete="off"
-            autoCorrect={false}
-            placeholder="Search · e.g. karma, योग, or 2.11"
-            placeholderTextColor={palette.inkFaint}
-            value={query}
-            onChangeText={(text: string): void => {
-              setQuery(text);
-              if (text.trim() === "") {
-                setSuggestions([]);
-                setHasMore(false);
-                setSearching(false);
-              } else {
-                setSearching(true);
-              }
-              if (error) setError(null);
-            }}
-            onSubmitEditing={submitSearch}
-            returnKeyType="search"
-            style={{ color: palette.ink, fontSize: 16, height: "100%" }}
-          />
-        </Input>
-        {query.length > 0 ? (
-          <Pressable
-            onPress={() => {
-              setQuery("");
-              setSuggestions([]);
-              setHasMore(false);
-              setSearching(false);
-            }}
-            hitSlop={10}
-          >
-            <Ionicons name="close-circle" size={18} color={palette.inkFaint} />
-          </Pressable>
-        ) : null}
-      </HStack>
-
-      {query.trim() !== "" ? (
-        <Box
-          className="mx-5 mt-2 overflow-hidden rounded-2xl border"
-          style={{
-            backgroundColor: palette.card,
-            borderColor: "rgba(183, 186, 0, 0.25)",
-          }}
-        >
-          {searching && suggestions.length === 0 ? (
-            <Text
-              className="px-4 py-3.5 text-center"
-              style={{ color: palette.inkFaint, fontSize: 14.5 }}
-            >
-              Searching…
-            </Text>
-          ) : suggestions.length === 0 ? (
-            <Text
-              className="px-4 py-3.5 text-center"
-              style={{ color: palette.inkFaint, fontSize: 14.5 }}
-            >
-              {lengthHint ?? "No matches — try e.g. karma or 2.11"}
-            </Text>
-          ) : (
-            suggestions.map((s: SearchHit, i: number) => (
-              <Pressable
-                key={`${s.chapter}.${s.verse}`}
-                onPress={() => pickSuggestion(s)}
-                className="flex-row items-center gap-2 border-b px-4 py-3"
-                style={{
-                  borderBottomColor: "rgba(185, 196, 214, 0.12)",
-                  borderBottomWidth:
-                    i === suggestions.length - 1 && !hasMore ? 0 : 1,
-                }}
-              >
-                <Text
-                  className="flex-1"
-                  style={{ color: palette.ink, fontSize: 15.5 }}
-                >
-                  Chapter {s.chapter} · Verse {s.verse}
-                  {s.preview.length > 0 ? (
-                    <Text style={{ color: palette.inkFaint, fontSize: 13 }}>
-                      {"\n"}{s.preview}
-                    </Text>
-                  ) : null}
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={palette.inkFaint}
-                />
-              </Pressable>
-            ))
-          )}
-          {hasMore ? (
-            <Text
-              className="px-4 py-2.5 text-center"
-              style={{ color: palette.gold, fontSize: 13 }}
-            >
-              More matches — keep typing…
-            </Text>
-          ) : null}
-        </Box>
-      ) : null}
+      <TopBar title="Daily Gita" />
 
       {error ? (
         <HStack
@@ -427,13 +183,12 @@ export default function Home(): React.JSX.Element {
         <ScrollView
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
         >
           <Eyebrow>
-            Chapter {verse.chapter} · Verse {verse.verse}
+            {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
           </Eyebrow>
           <Heading
-            className="mb-[18px] mt-2 text-center"
+            className="mb-[18px] mt-2"
             style={{
               fontFamily: fonts.display,
               color: palette.ink,
@@ -442,12 +197,16 @@ export default function Home(): React.JSX.Element {
               fontWeight: "400",
             }}
           >
-            {language === "en"
-              ? "The Song Divine"
-              : language === "hi"
-                ? "दिव्य गीत"
-                : "దివ్య గీతం"}
+            {takeawayFor(verse)}
           </Heading>
+          {isToday ? (
+            <Text
+              className="mb-3 uppercase"
+              style={{ color: palette.gold, fontSize: 11, letterSpacing: 3 }}
+            >
+              Verse of the day
+            </Text>
+          ) : null}
 
           <Card
             className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
@@ -493,25 +252,7 @@ export default function Home(): React.JSX.Element {
                 </Text>
               </>
             ) : null}
-          </Card>
-
-          <Card
-            className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
-            style={{
-              backgroundColor: palette.card,
-              borderColor: "rgba(183, 186, 0, 0.18)",
-            }}
-          >
-            <Text
-              className="mb-3 uppercase"
-              style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
-            >
-              {language === "en"
-                ? "Translation"
-                : language === "hi"
-                  ? "अनुवाद"
-                  : "అనువాదం"}
-            </Text>
+            <Ornament />
             <Text
               style={{
                 fontFamily: fonts.shloka,
@@ -524,77 +265,78 @@ export default function Home(): React.JSX.Element {
             </Text>
           </Card>
 
-          {Object.entries(verse.engDict).length > 0 ? (
-            <Card
-              className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
-              style={{
-                backgroundColor: palette.card,
-                borderColor: "rgba(183, 186, 0, 0.18)",
-              }}
-            >
-              <Text
-                className="mb-3 uppercase"
-                style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
-              >
-                Word Meanings
-              </Text>
-              {Object.entries(verse.engDict).map(([word, meaning]: [string, string], i: number, arr: [string, string][]) => (
-                <HStack
-                  key={word}
-                  className="gap-3 py-2.5"
-                  style={{
-                    borderBottomWidth: i === arr.length - 1 ? 0 : 1,
-                    borderBottomColor: "rgba(185, 196, 214, 0.12)",
-                  }}
-                >
-                  <Text
-                    className="flex-1"
-                    style={{
-                      fontFamily: fonts.shloka,
-                      color: palette.goldBright,
-                      fontSize: 16,
-                      lineHeight: 24,
-                    }}
-                  >
-                    {word}
-                  </Text>
-                  <Text
-                    className="flex-[1.4]"
-                    style={{ color: palette.inkDim, fontSize: 15, lineHeight: 24 }}
-                  >
-                    {meaning}
-                  </Text>
-                </HStack>
-              ))}
-            </Card>
-          ) : null}
-
-          <HStack className="mt-1 gap-3">
+          <HStack className="mt-1 gap-2.5">
             <Pressable
-              className="h-[54px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl border"
+              className="h-[52px] flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl"
+              style={{ backgroundColor: palette.gold }}
+              onPress={() => comingSoon("Listen")}
+              accessibilityLabel="Listen to this verse"
+            >
+              <Ionicons name="play" size={18} color={palette.bgDeep} />
+              <Text style={{ color: palette.bgDeep, fontSize: 15, fontWeight: "600" }}>
+                Listen
+              </Text>
+            </Pressable>
+            <Pressable
+              className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
               style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
+              onPress={() => shareVerse(verse)}
+              accessibilityLabel="Share this verse"
+            >
+              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                Share
+              </Text>
+            </Pressable>
+            <Pressable
+              className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
+              onPress={() => comingSoon("Save")}
+              accessibilityLabel="Save this verse"
+            >
+              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                Save
+              </Text>
+            </Pressable>
+          </HStack>
+
+          <Card
+            className="mt-3 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.18)",
+            }}
+          >
+            <Text style={{ fontSize: 26 }}>🔥</Text>
+            <Box className="flex-1">
+              <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
+                Daily streaks are coming
+              </Text>
+              <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                Open the verse of the day to start yours.
+              </Text>
+            </Box>
+          </Card>
+
+          <HStack className="mt-3 gap-2.5">
+            <Pressable
+              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
               onPress={() => step(-1)}
               accessibilityLabel="Previous verse"
             >
-              <Ionicons name="chevron-back" size={22} color={palette.gold} />
-              <Text style={{ color: palette.gold, fontSize: 16, fontWeight: "600" }}>
+              <Ionicons name="chevron-back" size={20} color={palette.inkFaint} />
+              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
                 Prev
               </Text>
             </Pressable>
             <Pressable
-              className="h-[54px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
-              style={{ backgroundColor: palette.gold }}
+              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
               onPress={() => step(1)}
               accessibilityLabel="Next verse"
             >
-              <Text style={{ color: palette.bgDeep, fontSize: 16, fontWeight: "600" }}>
+              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
                 Next
               </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={22}
-                color={palette.bgDeep}
-              />
+              <Ionicons name="chevron-forward" size={20} color={palette.inkFaint} />
             </Pressable>
           </HStack>
         </ScrollView>

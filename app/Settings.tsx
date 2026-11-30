@@ -13,11 +13,9 @@ import {
   RadioGroup,
   RadioIndicator,
 } from "../components/gluestack/radio";
-import { useNavigation } from "expo-router";
-import { DrawerActions } from "@react-navigation/native";
+import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
-import { NavigationProp } from "../types/customTypes";
 import { useLanguage } from "../components/LanguageContext";
 import { useDB, type Language } from "../components/SQLite";
 import {
@@ -51,7 +49,7 @@ const OPTIONS: { value: Language; label: string; native: string }[] = [
 const TIMES = [6, 7, 8, 12, 18, 21];
 
 export default function Settings(): React.JSX.Element {
-  const navigation = useNavigation<NavigationProp>();
+  const router = useRouter();
   const { language, setLanguage } = useLanguage();
   const { getSetting, setSetting, getVerseForDate } = useDB();
 
@@ -417,10 +415,7 @@ export default function Settings(): React.JSX.Element {
 
   return (
     <Screen>
-      <TopBar
-        title="Settings"
-        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
-      />
+      <TopBar title="Settings" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
@@ -666,7 +661,13 @@ export default function Settings(): React.JSX.Element {
           className="mb-1 ml-1 mt-[26px]"
           style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
         >
-          About
+          Voice
+        </Text>
+        <Text
+          className="mb-3.5 ml-1"
+          style={{ color: palette.inkFaint, fontSize: 13.5 }}
+        >
+          Recitation voice for Listen. Arriving in the next update.
         </Text>
         <Card
           className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
@@ -676,6 +677,48 @@ export default function Settings(): React.JSX.Element {
           }}
         >
           <VStack className="flex-1">
+            <Text
+              style={{
+                color: palette.ink,
+                fontSize: 17,
+              }}
+            >
+              Meera
+            </Text>
+            <Text
+              className="mt-0.5"
+              style={{ color: palette.inkDim, fontSize: 14 }}
+            >
+              Default voice · not yet changeable
+            </Text>
+          </VStack>
+          <Pressable
+            onPress={(): void => {
+              Alert.alert("Voices", "More recitation voices arrive in the next update.");
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Change recitation voice"
+          >
+            <Text style={{ color: palette.gold, fontSize: 14.5, fontWeight: "600" }}>
+              Change ▾
+            </Text>
+          </Pressable>
+        </Card>
+
+        <Text
+          className="mb-1 ml-1 mt-[26px]"
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
+        >
+          About
+        </Text>
+        <Card
+          className="mb-3 gap-0 overflow-hidden rounded-[18px] border p-0 shadow-none"
+          style={{
+            backgroundColor: palette.card,
+            borderColor: "rgba(183, 186, 0, 0.18)",
+          }}
+        >
+          <VStack className="px-[18px] py-4">
             <Text
               style={{
                 fontFamily: fonts.shloka,
@@ -693,6 +736,36 @@ export default function Settings(): React.JSX.Element {
               Version {APP_VERSION} · offline first
             </Text>
           </VStack>
+          {(
+            [
+              { label: "Terms of Service", route: "/TOS" },
+              { label: "Privacy Policy", route: "/PP" },
+              { label: "Feedback & Support", route: "/Feedback" },
+            ] as { label: string; route: "/TOS" | "/PP" | "/Feedback" }[]
+          ).map((item: { label: string; route: "/TOS" | "/PP" | "/Feedback" }) => (
+            <Pressable
+              key={item.label}
+              onPress={(): void => router.push(item.route)}
+              className="flex-row items-center gap-2 px-[18px] py-3.5"
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: "rgba(185, 196, 214, 0.12)",
+              }}
+              accessibilityRole="menuitem"
+            >
+              <Text
+                className="flex-1"
+                style={{ color: palette.ink, fontSize: 15.5 }}
+              >
+                {item.label}
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={palette.inkFaint}
+              />
+            </Pressable>
+          ))}
         </Card>
 
         {showUpdater ? (

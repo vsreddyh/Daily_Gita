@@ -5,16 +5,42 @@ import { VStack } from "../components/gluestack/vstack";
 import { Text } from "../components/gluestack/text";
 import { Pressable } from "../components/gluestack/pressable";
 import { Card } from "../components/gluestack/card";
-import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { DrawerActions } from "@react-navigation/native";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { NavigationProp } from "../types/customTypes";
 import { useDB, type HistoryEntry } from "../components/SQLite";
 import { IconButton, Screen, TopBar } from "../components/ui";
 import { fonts, palette } from "../components/theme";
 
+function sameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function parseEntryDate(date: string): Date | null {
+  // Stored as DD/MM/YY.
+  const m = date.match(/^(\d{2})\/(\d{2})\/(\d{2})$/);
+  if (!m || !m[1] || !m[2] || !m[3]) return null;
+  const d = new Date(2000 + Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function isToday(date: string): boolean {
+  const d = parseEntryDate(date);
+  return d !== null && sameDay(d, new Date());
+}
+
+function isYesterday(date: string): boolean {
+  const d = parseEntryDate(date);
+  if (d === null) return false;
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  return sameDay(d, y);
+}
+
 export default function History(): React.JSX.Element {
-  const navigation = useNavigation<NavigationProp>();
   const router = useRouter();
   const { getHistory, clearHistory } = useDB();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
@@ -32,7 +58,7 @@ export default function History(): React.JSX.Element {
   const openVerse = (entry: HistoryEntry): void => {
     router.push({
       pathname: "/",
-      params: { chapter: String(entry.chapter), verse: String(entry.verse) },
+      params: { chapter: String(entry.chapter), verse: String(entry.verse), from: "history" },
     });
   };
 
@@ -52,11 +78,44 @@ export default function History(): React.JSX.Element {
 
   const dates = [...new Set(entries.map((e: HistoryEntry) => e.date))];
 
+  const sourceLabel = (source: string | null): string => {
+    switch (source) {
+      case "search":
+        return "searched";
+      case "jump":
+        return "jumped to";
+      case "browse":
+        return "browsed";
+      case "notification":
+        return "reminder";
+      case "widget":
+        return "widget";
+      case "today":
+        return "verse of the day";
+      case "link":
+        return "opened";
+      case "history":
+        return "revisited";
+      default:
+        return "";
+    }
+  };
+
+  const subLabelFor = (entry: HistoryEntry): string => {
+    const s = sourceLabel(entry.source);
+    return s === "" ? entry.time : `${entry.time} · ${s}`;
+  };
+
+  const dayLabel = (date: string, index: number): string => {
+    if (index === 0 && isToday(date)) return "Today";
+    if (index === 1 && isYesterday(date)) return "Yesterday";
+    return date;
+  };
+
   return (
     <Screen>
       <TopBar
         title="History"
-        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
         right={
           entries.length > 0 ? (
             <IconButton
@@ -96,7 +155,7 @@ export default function History(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
-          {dates.map((date: string) => (
+          {dates.map((date: string, di: number) => (
             <Box key={date} className="mb-5">
               <Text
                 className="mb-2.5 ml-1"
@@ -107,7 +166,7 @@ export default function History(): React.JSX.Element {
                   lineHeight: 26,
                 }}
               >
-                {date}
+                {dayLabel(date, di)}
               </Text>
               <Card
                 className="gap-0 overflow-hidden rounded-[18px] border p-0 shadow-none"
@@ -143,7 +202,7 @@ export default function History(): React.JSX.Element {
                           className="mt-0.5"
                           style={{ color: palette.inkFaint, fontSize: 13 }}
                         >
-                          {e.time}
+                          {subLabelFor(e)}
                         </Text>
                       </VStack>
                       <Ionicons

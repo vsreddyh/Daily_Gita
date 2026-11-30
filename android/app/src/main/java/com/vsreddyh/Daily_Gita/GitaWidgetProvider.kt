@@ -191,7 +191,7 @@ class GitaWidgetProvider : AppWidgetProvider() {
       val openApp = if (chapter > 0 && verse > 0) {
         Intent(
           Intent.ACTION_VIEW,
-          Uri.parse("dailygita://?chapter=$chapter&verse=$verse")
+          Uri.parse("dailygita://?chapter=$chapter&verse=$verse&from=widget")
         ).apply {
           flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
