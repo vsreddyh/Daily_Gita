@@ -1,21 +1,25 @@
 import { Box } from "../components/gluestack/box";
 import { VStack } from "../components/gluestack/vstack";
 import { Text } from "../components/gluestack/text";
-import { useNavigation } from "expo-router";
-import { DrawerActions } from "@react-navigation/native";
+import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { NavigationProp } from "../types/customTypes";
-import { Screen, TopBar } from "../components/ui";
+import { IconButton, Screen, TopBar } from "../components/ui";
 import { fonts, palette } from "../components/theme";
 
 export default function Feedback(): React.JSX.Element {
-  const navigation = useNavigation<NavigationProp>();
+  const router = useRouter();
 
   return (
     <Screen>
       <TopBar
         title="Feedback & Support"
-        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
+        left={
+          <IconButton
+            name="arrow-back"
+            label="Go back"
+            onPress={(): void => router.back()}
+          />
+        }
       />
       <VStack className="flex-1 items-center justify-center p-9">
         <Box

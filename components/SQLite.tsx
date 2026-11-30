@@ -107,6 +107,8 @@ export interface HistoryEntry {
   time: string;
   chapter: number;
   verse: number;
+  /** Where the visit came from: today|browse|jump|search|link|notification|widget. */
+  source: string | null;
 }
 
 interface VerseRow {
@@ -178,7 +180,7 @@ export function useDB(): {
     getVerseOfDay: () => Promise<Verse | null>;
     getVerseForDate: (date: Date) => Promise<Verse | null>;
     getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
-    recordVisit: (chapter: number, verse: number) => Promise<void>;
+    recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
     getHistory: () => Promise<HistoryEntry[]>;
     clearHistory: () => Promise<void>;
     getSetting: (key: string) => Promise<string | null>;
@@ -190,6 +192,18 @@ export function useDB(): {
     await db.execAsync(
       "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);",
     );
+  };
+
+  /** History ships in the bundled DB without a source column on older
+   * installs; add it when missing. Fresh tables include it outright. */
+  const ensureHistorySchema = async (): Promise<void> => {
+    await db.execAsync(
+      "CREATE TABLE IF NOT EXISTS history (date TEXT, time TEXT, chapter TEXT, verse TEXT, source TEXT);",
+    );
+    const cols = await db.getAllAsync<{ name: string }>("PRAGMA table_info(history);");
+    if (!cols.some((c: { name: string }): boolean => c.name === "source")) {
+      await db.execAsync("ALTER TABLE history ADD COLUMN source TEXT;");
+    }
   };
 
   /**
@@ -364,8 +378,9 @@ export function useDB(): {
     }
   };
 
-  const recordVisit = async (chapter: number, verse: number): Promise<void> => {
+  const recordVisit = async (chapter: number, verse: number, source?: string): Promise<void> => {
     try {
+      await ensureHistorySchema();
       const last = await db.getFirstAsync<{ chapter: string; verse: string }>(
         "SELECT chapter, verse FROM history ORDER BY rowid DESC LIMIT 1;",
       );
@@ -378,8 +393,8 @@ export function useDB(): {
       }
       const { date, time } = todayStrings();
       await db.runAsync(
-        "INSERT INTO history (date, time, chapter, verse) VALUES (?, ?, ?, ?);",
-        [date, time, String(chapter), String(verse)],
+        "INSERT INTO history (date, time, chapter, verse, source) VALUES (?, ?, ?, ?, ?);",
+        [date, time, String(chapter), String(verse), source ?? null],
       );
       // Keep the newest 2000 visits so history stays instant to load.
       await db.runAsync(
@@ -392,19 +407,22 @@ export function useDB(): {
 
   const getHistory = async (): Promise<HistoryEntry[]> => {
     try {
+      await ensureHistorySchema();
       const rows = await db.getAllAsync<{
         rowid: number;
         date: string;
         time: string;
         chapter: string;
         verse: string;
-      }>("SELECT rowid, date, time, chapter, verse FROM history ORDER BY rowid DESC LIMIT 2000;");
-      return rows.map((r: { rowid: number; date: string; time: string; chapter: string; verse: string }) => ({
+        source: string | null;
+      }>("SELECT rowid, date, time, chapter, verse, source FROM history ORDER BY rowid DESC LIMIT 2000;");
+      return rows.map((r: { rowid: number; date: string; time: string; chapter: string; verse: string; source: string | null }) => ({
         id: r.rowid,
         date: r.date,
         time: r.time,
         chapter: Number(r.chapter),
         verse: Number(r.verse),
+        source: r.source,
       }));
     } catch (error) {
       console.error("Error fetching history:", error);

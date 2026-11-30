@@ -1,9 +1,7 @@
 import { Box } from "../components/gluestack/box";
 import { Text } from "../components/gluestack/text";
-import { useNavigation } from "expo-router";
-import { DrawerActions } from "@react-navigation/native";
-import { NavigationProp } from "../types/customTypes";
-import { ArticleScroll, articleStyles, Screen, TopBar } from "../components/ui";
+import { useRouter } from "expo-router";
+import { ArticleScroll, articleStyles, IconButton, Screen, TopBar } from "../components/ui";
 
 const UPDATED = "Last updated: September 03, 2025";
 
@@ -55,13 +53,19 @@ const SECTIONS: { h: string; p: string }[] = [
 ];
 
 export default function PP(): React.JSX.Element {
-  const navigation = useNavigation<NavigationProp>();
+  const router = useRouter();
 
   return (
     <Screen>
       <TopBar
         title="Privacy Policy"
-        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
+        left={
+          <IconButton
+            name="arrow-back"
+            label="Go back"
+            onPress={(): void => router.back()}
+          />
+        }
       />
       <ArticleScroll>
         <Text style={articleStyles.updated}>{UPDATED}</Text>

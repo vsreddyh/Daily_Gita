@@ -22,30 +22,18 @@ export function Screen({ children }: { children: ReactNode }): React.JSX.Element
 
 export function TopBar({
   title,
-  onMenu,
+  left,
   right,
 }: {
   title: string;
-  onMenu: () => void;
+  left?: ReactNode;
   right?: ReactNode;
 }): React.JSX.Element {
   return (
     <HStack className="items-center gap-2.5 px-4 pb-1.5 pt-2.5">
-      <Pressable
-        onPress={onMenu}
-        hitSlop={12}
-        accessibilityLabel="Open menu"
-        className="h-11 w-11 items-center justify-center rounded-full"
-        style={{
-          backgroundColor: "rgba(183, 186, 0, 0.08)",
-          borderWidth: 1,
-          borderColor: "rgba(183, 186, 0, 0.25)",
-        }}
-      >
-        <Ionicons name="menu" size={30} color={palette.gold} />
-      </Pressable>
+      <Box className="w-11 items-start">{left}</Box>
       <Text
-        className="flex-1"
+        className="flex-1 text-center"
         numberOfLines={1}
         style={{
           fontFamily: fonts.display,

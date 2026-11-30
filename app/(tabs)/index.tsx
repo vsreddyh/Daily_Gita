@@ -1,0 +1,347 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, ScrollView, Share } from "react-native";
+import { Box } from "../../components/gluestack/box";
+import { HStack } from "../../components/gluestack/hstack";
+import { Text } from "../../components/gluestack/text";
+import { Heading } from "../../components/gluestack/heading";
+import { Pressable } from "../../components/gluestack/pressable";
+import { Spinner } from "../../components/gluestack/spinner";
+import { Card } from "../../components/gluestack/card";
+import { useLocalSearchParams } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import {
+  definitionFor,
+  shlokaFor,
+  useDB,
+  type Verse,
+} from "../../components/SQLite";
+import { resyncNotifications } from "../../components/notifications";
+import { pushVerseToWidget } from "../../components/widget";
+import { useLanguage } from "../../components/LanguageContext";
+import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
+import { fonts, palette } from "../../components/theme";
+import SplashScreen from "../../components/SplashScreen";
+
+/** First sentence of the definition, as the headline takeaway. */
+function takeawayFor(verse: Verse): string {
+  const def = definitionFor(verse, "en").replace(/\s+/g, " ").trim();
+  const first = def.split(/(?<=[.!?])\s/)[0] ?? def;
+  return first.length > 90 ? `${first.slice(0, 87).trimEnd()}…` : first;
+}
+
+function todayLine(): string {
+  return new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+}
+
+export default function Home(): React.JSX.Element {
+  const params = useLocalSearchParams<{
+    chapter?: string;
+    verse?: string;
+    from?: string;
+  }>();
+  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
+    useDB();
+  const { language } = useLanguage();
+
+  const [verse, setVerse] = useState<Verse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [splashDone, setSplashDone] = useState(false);
+  const [todayKey, setTodayKey] = useState<string | null>(null);
+  const lastRecorded = useRef<string | null>(null);
+  const initialized = useRef(false);
+
+  // Keep the home-screen widget in sync with whatever verse is on screen.
+  useEffect((): void => {
+    if (verse) {
+      void pushVerseToWidget(verse, language);
+    }
+  }, [verse, language]);
+
+  const showVerse = useCallback(
+    async (chapter: number, verseNum: number, record: boolean = true, source?: string): Promise<boolean> => {
+      const v = await getVerse(chapter, verseNum);
+      if (!v) {
+        setError("Verse not found.");
+        return false;
+      }
+      setError(null);
+      setVerse(v);
+      const key = `${v.chapter}.${v.verse}`;
+      if (record && lastRecorded.current !== key) {
+        lastRecorded.current = key;
+        await recordVisit(v.chapter, v.verse, source ?? "link");
+      } else if (lastRecorded.current === null) {
+        lastRecorded.current = key;
+      }
+      return true;
+    },
+    [getVerse, recordVisit],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async (): Promise<void> => {
+      void resyncNotifications({ getSetting, setSetting, getVerseForDate });
+      // Always resolve the verse of the day so the badge is correct even
+      // on deep-link cold starts (widget/notification taps at VOTD).
+      const today = await getVerseOfDay();
+      if (cancelled) return;
+      if (today) setTodayKey(`${today.chapter}.${today.verse}`);
+      const ch = params.chapter ? Number(params.chapter) : NaN;
+      const vs = params.verse ? Number(params.verse) : NaN;
+      if (!Number.isInteger(ch) && !Number.isInteger(vs) && initialized.current) {
+        return;
+      }
+      if (Number.isInteger(ch) && Number.isInteger(vs)) {
+        if (!cancelled) {
+          initialized.current = true;
+          await showVerse(ch, vs, true, typeof params.from === "string" ? params.from : "link");
+        }
+        return;
+      }
+      if (!cancelled) {
+        if (today) {
+          initialized.current = true;
+          setError(null);
+          setVerse(today);
+          lastRecorded.current = `${today.chapter}.${today.verse}`;
+          await recordVisit(today.chapter, today.verse, "today");
+        } else {
+          setError("Could not load verses from the database.");
+        }
+      }
+    })();
+    return (): void => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.chapter, params.verse]);
+
+  const step = (dir: 1 | -1): void => {
+    if (!verse) return;
+    void (async (): Promise<void> => {
+      const adj = await getAdjacentVerse(verse.chapter, verse.verse, dir);
+      if (adj === null) {
+        setError("Verse not found.");
+        return;
+      }
+      await showVerse(adj.chapter, adj.verse, true, "browse");
+    })();
+  };
+
+  const shareVerse = (v: Verse): void => {
+    const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}\n\nChapter ${v.chapter} · Verse ${v.verse} — Daily Gita`;
+    void Share.share({ message: text }).catch((e: unknown) => {
+      console.log("[today] share failed", e);
+    });
+  };
+
+  const comingSoon = (name: string): void => {
+    Alert.alert(name, "Arriving in the next update.");
+  };
+
+  if (!splashDone) {
+    return <SplashScreen onDone={() => setSplashDone(true)} />;
+  }
+
+  const isToday = verse !== null && todayKey !== null && `${verse.chapter}.${verse.verse}` === todayKey;
+
+  return (
+    <Screen>
+      <TopBar title="Daily Gita" />
+
+      {error ? (
+        <HStack
+          className="mx-5 mt-2.5 items-center gap-2 rounded-xl border p-3"
+          style={{
+            backgroundColor: "rgba(228, 105, 94, 0.12)",
+            borderColor: "rgba(228, 105, 94, 0.4)",
+          }}
+        >
+          <Ionicons
+            name="alert-circle-outline"
+            size={16}
+            color={palette.danger}
+          />
+          <Text
+            className="flex-1"
+            style={{ color: "#F0938A", fontSize: 14 }}
+          >
+            {error}
+          </Text>
+        </HStack>
+      ) : null}
+
+      {!verse ? (
+        <Box className="flex-1 items-center justify-center">
+          <Spinner size="large" color={palette.gold} />
+        </Box>
+      ) : (
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <Eyebrow>
+            {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
+          </Eyebrow>
+          <Heading
+            className="mb-[18px] mt-2"
+            style={{
+              fontFamily: fonts.display,
+              color: palette.ink,
+              fontSize: 30,
+              lineHeight: 42,
+              fontWeight: "400",
+            }}
+          >
+            {takeawayFor(verse)}
+          </Heading>
+          {isToday ? (
+            <Text
+              className="mb-3 uppercase"
+              style={{ color: palette.gold, fontSize: 11, letterSpacing: 3 }}
+            >
+              Verse of the day
+            </Text>
+          ) : null}
+
+          <Card
+            className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.18)",
+            }}
+          >
+            <Text
+              className="mb-3 uppercase"
+              style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
+            >
+              {language === "en"
+                ? "Sanskrit"
+                : language === "hi"
+                  ? "श्लोक"
+                  : "శ్లోకం"}
+            </Text>
+            <Text
+              className="text-center"
+              style={{
+                fontFamily: fonts.shloka,
+                color: palette.ink,
+                fontSize: 22,
+                lineHeight: 36,
+              }}
+            >
+              {shlokaFor(verse, language)}
+            </Text>
+            {language === "en" && verse.engShloka ? (
+              <>
+                <Ornament />
+                <Text
+                  className="text-center italic"
+                  style={{
+                    fontFamily: fonts.shloka,
+                    color: palette.inkDim,
+                    fontSize: 17,
+                    lineHeight: 29,
+                  }}
+                >
+                  {verse.engShloka}
+                </Text>
+              </>
+            ) : null}
+            <Ornament />
+            <Text
+              style={{
+                fontFamily: fonts.shloka,
+                color: palette.ink,
+                fontSize: 17.5,
+                lineHeight: 29,
+              }}
+            >
+              {definitionFor(verse, language)}
+            </Text>
+          </Card>
+
+          <HStack className="mt-1 gap-2.5">
+            <Pressable
+              className="h-[52px] flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl"
+              style={{ backgroundColor: palette.gold }}
+              onPress={() => comingSoon("Listen")}
+              accessibilityLabel="Listen to this verse"
+            >
+              <Ionicons name="play" size={18} color={palette.bgDeep} />
+              <Text style={{ color: palette.bgDeep, fontSize: 15, fontWeight: "600" }}>
+                Listen
+              </Text>
+            </Pressable>
+            <Pressable
+              className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
+              onPress={() => shareVerse(verse)}
+              accessibilityLabel="Share this verse"
+            >
+              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                Share
+              </Text>
+            </Pressable>
+            <Pressable
+              className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
+              onPress={() => comingSoon("Save")}
+              accessibilityLabel="Save this verse"
+            >
+              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                Save
+              </Text>
+            </Pressable>
+          </HStack>
+
+          <Card
+            className="mt-3 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.18)",
+            }}
+          >
+            <Text style={{ fontSize: 26 }}>🔥</Text>
+            <Box className="flex-1">
+              <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
+                Daily streaks are coming
+              </Text>
+              <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                Open the verse of the day to start yours.
+              </Text>
+            </Box>
+          </Card>
+
+          <HStack className="mt-3 gap-2.5">
+            <Pressable
+              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
+              onPress={() => step(-1)}
+              accessibilityLabel="Previous verse"
+            >
+              <Ionicons name="chevron-back" size={20} color={palette.inkFaint} />
+              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
+                Prev
+              </Text>
+            </Pressable>
+            <Pressable
+              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
+              onPress={() => step(1)}
+              accessibilityLabel="Next verse"
+            >
+              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
+                Next
+              </Text>
+              <Ionicons name="chevron-forward" size={20} color={palette.inkFaint} />
+            </Pressable>
+          </HStack>
+        </ScrollView>
+      )}
+    </Screen>
+  );
+}
