@@ -248,8 +248,8 @@ export default function Home(): React.JSX.Element {
   }, [query]);
 
   const pickSuggestion = async (s: VerseRef) => {
-    // Invalidate any in-flight search for the old query.
-    searchGen.current++;
+    // Clearing the query hides the dropdown, so a late live completion
+    // for the old query lands invisible — no invalidation needed here.
     setQuery("");
     setSuggestions([]);
     setHasMore(false);
