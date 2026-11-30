@@ -100,7 +100,7 @@ jobs:
   android-release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
@@ -125,8 +125,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build release bundle and APK
-        run: cd android && ./gradlew bundleRelease assembleRelease --no-daemon
+      # Bundle and APKs build in separate invocations: a combined
+      # `bundleRelease assembleRelease` with ABI splits + shrinkResources
+      # fails (multiple shrunk-resources outputs break
+      # buildReleasePreBundle). Each invocation re-runs the RN JS bundle
+      # + R8/shrink, so allow time for ~2x release builds.
+      - name: Build release bundle (splits off)
+        run: cd android && ./gradlew bundleRelease -Pandroid.enableAbiSplits=false --no-daemon
+
+      # Splits-on is passed explicitly (not left to the build.gradle
+      # default) so a stray gradle.properties / env override can never
+      # silently produce a universal-only release.
+      - name: Build release APKs (per-ABI splits on)
+        run: cd android && ./gradlew assembleRelease -Pandroid.enableAbiSplits=true --no-daemon
 
       - name: Tag APKs with versionCode for the in-app updater gate
         run: |
@@ -156,10 +167,15 @@ jobs:
           # without this they could never discover a per-ABI release.
           # Current clients ignore it (their matcher only accepts -<abi>
           # and -universal names), so it can never shadow a split.
-          if [[ ! -f "android/app/build/outputs/apk/release/app-release-vc${VC}-universal.apk" ]]; then
-            echo "Missing universal APK: splits-only releases strand devices with unknown ABI"
-            exit 1
-          fi
+          # The updater requires BOTH the per-ABI splits and the universal
+          # fallback (ci.yml header): fail loudly if either is missing
+          # instead of publishing a release that strands some devices.
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            if [[ ! -f "android/app/build/outputs/apk/release/app-release-vc${VC}-${abi}.apk" ]]; then
+              echo "Missing ${abi} APK: splits did not apply as expected"
+              exit 1
+            fi
+          done
           cp "android/app/build/outputs/apk/release/app-release-vc${VC}-universal.apk" \
              "android/app/build/outputs/apk/release/app-release-vc${VC}.apk"
           ls -la android/app/build/outputs/apk/release/
