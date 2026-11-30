@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, ScrollView, Share } from "react-native";
-import { Box } from "../components/gluestack/box";
-import { HStack } from "../components/gluestack/hstack";
-import { Text } from "../components/gluestack/text";
-import { Heading } from "../components/gluestack/heading";
-import { Pressable } from "../components/gluestack/pressable";
-import { Spinner } from "../components/gluestack/spinner";
-import { Card } from "../components/gluestack/card";
+import { Box } from "../../components/gluestack/box";
+import { HStack } from "../../components/gluestack/hstack";
+import { Text } from "../../components/gluestack/text";
+import { Heading } from "../../components/gluestack/heading";
+import { Pressable } from "../../components/gluestack/pressable";
+import { Spinner } from "../../components/gluestack/spinner";
+import { Card } from "../../components/gluestack/card";
 import { useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -14,13 +14,13 @@ import {
   shlokaFor,
   useDB,
   type Verse,
-} from "../components/SQLite";
-import { resyncNotifications } from "../components/notifications";
-import { pushVerseToWidget } from "../components/widget";
-import { useLanguage } from "../components/LanguageContext";
-import { Eyebrow, Ornament, Screen, TopBar } from "../components/ui";
-import { fonts, palette } from "../components/theme";
-import SplashScreen from "../components/SplashScreen";
+} from "../../components/SQLite";
+import { resyncNotifications } from "../../components/notifications";
+import { pushVerseToWidget } from "../../components/widget";
+import { useLanguage } from "../../components/LanguageContext";
+import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
+import { fonts, palette } from "../../components/theme";
+import SplashScreen from "../../components/SplashScreen";
 
 /** First sentence of the definition, as the headline takeaway. */
 function takeawayFor(verse: Verse): string {

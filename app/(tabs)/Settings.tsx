@@ -1,27 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, ScrollView } from "react-native";
 import Constants, { AppOwnership } from "expo-constants";
-import { VStack } from "../components/gluestack/vstack";
-import { HStack } from "../components/gluestack/hstack";
-import { Text } from "../components/gluestack/text";
-import { Pressable } from "../components/gluestack/pressable";
-import { Card } from "../components/gluestack/card";
-import { Button, ButtonText } from "../components/gluestack/button";
-import { Switch } from "../components/gluestack/switch";
+import { VStack } from "../../components/gluestack/vstack";
+import { HStack } from "../../components/gluestack/hstack";
+import { Text } from "../../components/gluestack/text";
+import { Pressable } from "../../components/gluestack/pressable";
+import { Card } from "../../components/gluestack/card";
+import { Button, ButtonText } from "../../components/gluestack/button";
+import { Switch } from "../../components/gluestack/switch";
 import {
   Radio,
   RadioGroup,
   RadioIndicator,
-} from "../components/gluestack/radio";
+} from "../../components/gluestack/radio";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
-import { useLanguage } from "../components/LanguageContext";
-import { useDB, type Language } from "../components/SQLite";
+import { useLanguage } from "../../components/LanguageContext";
+import { useDB, type Language } from "../../components/SQLite";
 import {
   resyncNotifications,
   scheduleTestNotification,
-} from "../components/notifications";
+} from "../../components/notifications";
 import {
   beginDownload,
   checkForUpdate,
@@ -29,16 +29,16 @@ import {
   currentVersion,
   installApk,
   type UpdateInfo,
-} from "../components/appUpdate";
+} from "../../components/appUpdate";
 import {
   getInstallerPackage,
   getPrimaryAbi,
   isWidgetAvailable,
   requestWidgetPin,
-} from "../components/widget";
-import { APP_VERSION } from "../components/version";
-import { Screen, TopBar } from "../components/ui";
-import { fonts, palette } from "../components/theme";
+} from "../../components/widget";
+import { APP_VERSION } from "../../components/version";
+import { Screen, TopBar } from "../../components/ui";
+import { fonts, palette } from "../../components/theme";
 
 const OPTIONS: { value: Language; label: string; native: string }[] = [
   { value: "en", label: "English", native: "Bhagavad Gita" },
@@ -745,7 +745,10 @@ export default function Settings(): React.JSX.Element {
           ).map((item: { label: string; route: "/TOS" | "/PP" | "/Feedback" }) => (
             <Pressable
               key={item.label}
-              onPress={(): void => router.push(item.route)}
+              testID={`about-${item.label}`}
+              onPress={(): void => {
+                router.push(item.route);
+              }}
               className="flex-row items-center gap-2 px-[18px] py-3.5"
               style={{
                 borderTopWidth: 1,

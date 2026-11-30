@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Box } from "../components/gluestack/box";
-import { HStack } from "../components/gluestack/hstack";
-import { Text } from "../components/gluestack/text";
-import { Pressable } from "../components/gluestack/pressable";
-import { Input, InputField } from "../components/gluestack/input";
+import { Box } from "../../components/gluestack/box";
+import { HStack } from "../../components/gluestack/hstack";
+import { Text } from "../../components/gluestack/text";
+import { Pressable } from "../../components/gluestack/pressable";
+import { Input, InputField } from "../../components/gluestack/input";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import {
@@ -12,9 +12,9 @@ import {
   useDB,
   type SearchHit,
   type VerseRef,
-} from "../components/SQLite";
-import { Screen, TopBar } from "../components/ui";
-import { palette } from "../components/theme";
+} from "../../components/SQLite";
+import { Screen, TopBar } from "../../components/ui";
+import { palette } from "../../components/theme";
 
 export default function Search(): React.JSX.Element {
   const router = useRouter();

@@ -1,15 +1,15 @@
 import { useCallback, useState } from "react";
 import { Alert, ScrollView } from "react-native";
-import { Box } from "../components/gluestack/box";
-import { VStack } from "../components/gluestack/vstack";
-import { Text } from "../components/gluestack/text";
-import { Pressable } from "../components/gluestack/pressable";
-import { Card } from "../components/gluestack/card";
+import { Box } from "../../components/gluestack/box";
+import { VStack } from "../../components/gluestack/vstack";
+import { Text } from "../../components/gluestack/text";
+import { Pressable } from "../../components/gluestack/pressable";
+import { Card } from "../../components/gluestack/card";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useDB, type HistoryEntry } from "../components/SQLite";
-import { IconButton, Screen, TopBar } from "../components/ui";
-import { fonts, palette } from "../components/theme";
+import { useDB, type HistoryEntry } from "../../components/SQLite";
+import { IconButton, Screen, TopBar } from "../../components/ui";
+import { fonts, palette } from "../../components/theme";
 
 function sameDay(a: Date, b: Date): boolean {
   return (
