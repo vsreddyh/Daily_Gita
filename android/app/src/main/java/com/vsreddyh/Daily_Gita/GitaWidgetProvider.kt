@@ -13,12 +13,13 @@ import java.io.File
 import java.util.Calendar
 
 /**
- * Home-screen widget mirroring the app's verse. A fresh pin or a new day
- * starts at the verse of the day; in-app navigation pushes the viewed
- * verse for the rest of the day. Tapping the verse opens it in the app;
- * the New verse button picks a random verse straight from the bundled
- * gita.db (no need to open the app) — the random pick then persists
- * until the next app view or midnight rollover.
+ * Home-screen widget mirroring the app's verse. A fresh pin with an empty
+ * cache, or any update on a new day, starts at the verse of the day;
+ * in-app navigation pushes the viewed verse for the rest of the day.
+ * Tapping anywhere on the widget opens its verse in the app; the New
+ * verse button picks a random verse straight from the bundled gita.db
+ * (no need to open the app) — the random pick then persists until the
+ * next app view or midnight rollover.
  * Midnight rollover is checked on every update, including the periodic
  * tick (updatePeriodMillis, best-effort: batched/deferred in Doze).
  */
@@ -31,6 +32,20 @@ class GitaWidgetProvider : AppWidgetProvider() {
   ) {
     for (appWidgetId in appWidgetIds) {
       renderWidget(context, appWidgetManager, appWidgetId)
+    }
+  }
+
+  override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+    super.onDeleted(context, appWidgetIds)
+    // Last widget removed: drop the mirror cache so the next pin starts
+    // fresh at the verse of the day instead of inheriting a stale verse.
+    val manager = AppWidgetManager.getInstance(context)
+    val remaining = manager.getAppWidgetIds(
+      ComponentName(context, GitaWidgetProvider::class.java)
+    )
+    if (remaining.isEmpty()) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .edit().clear().apply()
     }
   }
 
@@ -100,9 +115,11 @@ class GitaWidgetProvider : AppWidgetProvider() {
       var reference = prefs.getString(KEY_REF, null)
       var chapter = prefs.getInt(KEY_CHAPTER, -1)
       var verse = prefs.getInt(KEY_VERSE, -1)
-      // Widget contract: mirror the app. A fresh pin or a new day starts
-      // at the verse of the day (same mapping as the app's launch verse);
-      // in-app navigation pushes the viewed verse for the rest of the day.
+      // Widget contract: mirror the app. A fresh pin with an empty cache,
+      // or any update on a new day, starts at the verse of the day (same
+      // mapping as the app's launch verse); in-app navigation pushes the
+      // viewed verse for the rest of the day. An additional pin while the
+      // cache is fresh simply joins the mirror instead of resetting it.
       // So widget and app agree at pin/midnight, then the widget follows
       // whatever the user is reading — a deliberate mirror, not a second
       // verse-of-the-day display.
@@ -153,6 +170,7 @@ class GitaWidgetProvider : AppWidgetProvider() {
         )
         views.setOnClickPendingIntent(R.id.widget_shloka, openPending)
         views.setOnClickPendingIntent(R.id.widget_ref, openPending)
+        views.setOnClickPendingIntent(R.id.widget_root, openPending)
       }
       val refresh = Intent(context, GitaWidgetProvider::class.java).apply {
         action = ACTION_REFRESH
