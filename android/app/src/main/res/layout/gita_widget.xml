@@ -28,15 +28,49 @@
         android:textColor="#F4EDD8"
         android:textSize="15sp" />
 
-    <Button
-        android:id="@+id/widget_refresh"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="end"
         android:layout_marginTop="6dp"
-        android:backgroundTint="#B7BA00"
-        android:text="New verse"
-        android:textColor="#06182E"
-        android:textAllCaps="false" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/widget_prev"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:backgroundTint="#B7BA00"
+            android:minWidth="0dp"
+            android:text="‹"
+            android:textColor="#06182E"
+            android:textSize="18sp"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/widget_refresh"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="2"
+            android:backgroundTint="#B7BA00"
+            android:text="New verse"
+            android:textColor="#06182E"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/widget_next"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:backgroundTint="#B7BA00"
+            android:minWidth="0dp"
+            android:text="›"
+            android:textColor="#06182E"
+            android:textSize="18sp"
+            android:textAllCaps="false" />
+
+    </LinearLayout>
 
 </LinearLayout>

@@ -20,6 +20,7 @@ import {
   shlokaFor,
   useDB,
   type Verse,
+  type SearchHit,
   type VerseRef,
 } from "../components/SQLite";
 import { resyncNotifications } from "../components/notifications";
@@ -40,7 +41,7 @@ export default function Home(): React.JSX.Element {
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [splashDone, setSplashDone] = useState(false);
-  const [suggestions, setSuggestions] = useState<VerseRef[]>([]);
+  const [suggestions, setSuggestions] = useState<SearchHit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
@@ -129,12 +130,18 @@ export default function Home(): React.JSX.Element {
 
   const submitSearch = async () => {
     const match = query.trim().match(/^(\d+)\s*[.\s]\s*(\d+)$/);
-    if (!match) {
-      setError("Enter a verse like 2.11");
+    if (match) {
+      setQuery("");
+      await showVerse(Number(match[1]), Number(match[2]));
       return;
     }
-    setQuery("");
-    await showVerse(Number(match[1]), Number(match[2]));
+    // Text query: open the top match, if any.
+    const { results } = await searchVerses(query.trim(), 1);
+    if (results.length > 0 && results[0]) {
+      await pickSuggestion(results[0]);
+    } else {
+      setError(`No matches for "${query.trim()}"`);
+    }
   };
 
   useEffect(() => {
@@ -204,7 +211,7 @@ export default function Home(): React.JSX.Element {
             }
             autoComplete="off"
             autoCorrect={false}
-            placeholder="Jump to verse · e.g. 2.11"
+            placeholder="Search · e.g. karma, योग, or 2.11"
             placeholderTextColor={palette.inkFaint}
             value={query}
             onChangeText={(text) => {
@@ -220,7 +227,6 @@ export default function Home(): React.JSX.Element {
             }}
             onSubmitEditing={submitSearch}
             returnKeyType="search"
-            keyboardType="numbers-and-punctuation"
             style={{ color: palette.ink, fontSize: 16, height: "100%" }}
           />
         </Input>
@@ -259,7 +265,7 @@ export default function Home(): React.JSX.Element {
               className="px-4 py-3.5 text-center"
               style={{ color: palette.inkFaint, fontSize: 14.5 }}
             >
-              No matches — try e.g. 2.11
+              No matches — try e.g. karma or 2.11
             </Text>
           ) : (
             suggestions.map((s, i) => (
@@ -278,6 +284,11 @@ export default function Home(): React.JSX.Element {
                   style={{ color: palette.ink, fontSize: 15.5 }}
                 >
                   Chapter {s.chapter} · Verse {s.verse}
+                  {s.preview.length > 0 ? (
+                    <Text style={{ color: palette.inkFaint, fontSize: 13 }}>
+                      {"\n"}{s.preview}
+                    </Text>
+                  ) : null}
                 </Text>
                 <Ionicons
                   name="chevron-forward"

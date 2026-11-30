@@ -21,6 +21,16 @@ export interface VerseRef {
   verse: number;
 }
 
+/** A search match: the verse plus a one-line snippet of what matched. */
+export interface SearchHit extends VerseRef {
+  /** Empty for numeric (chapter.verse) queries. */
+  preview: string;
+}
+
+function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
 export interface HistoryEntry {
   id: number;
   date: string;
@@ -123,39 +133,87 @@ export function useDB() {
 
   /**
    * Live suggestions for the search box. Understands "2" (whole chapter),
-   * "2." / "2.1" (chapter.verse prefix) and "2 11" (space as separator).
-   * Returns matches sorted numerically, capped at `limit`.
+   * "2." / "2.1" (chapter.verse prefix) and "2 11" (space as separator);
+   * anything else is a text search over shlokas and definitions
+   * (transliteration included), same language columns the widget uses.
+   * Numeric matches sort numerically; text matches sort canonically.
    */
   const searchVerses = async (
     raw: string,
     limit = 30,
-  ): Promise<{ results: VerseRef[]; hasMore: boolean }> => {
+  ): Promise<{ results: SearchHit[]; hasMore: boolean }> => {
     try {
-      const q = raw.trim().replace(/\s+/g, ".");
-      if (!/^\d+(\.\d*)?$/.test(q)) return { results: [], hasMore: false };
-
-      let rows: { chapter: string; verse: string }[];
-      if (q.includes(".")) {
-        // Numeric match on chapter + verse prefix. The chapter_verse label
-        // column is unreliable (ranges like '1.4-6', truncations like '1.1'
-        // for verse 10), so it must not be used for filtering.
-        const [chPart, vsPart] = q.split(".");
-        rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-          `SELECT chapter, verse FROM verses
-           WHERE CAST(chapter AS INTEGER) = ? AND verse LIKE ?
-           ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
-          [Number(chPart), `${vsPart}%`, limit + 1],
-        );
-      } else {
-        rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-          `SELECT chapter, verse FROM verses WHERE CAST(chapter AS INTEGER) = ?
-           ORDER BY CAST(verse AS INTEGER) LIMIT ?;`,
-          [Number(q), limit + 1],
-        );
+      const q = raw.trim();
+      if (q === "") return { results: [], hasMore: false };
+      const numeric = q.replace(/\s+/g, ".");
+      if (/^\d+(\.\d*)?$/.test(numeric)) {
+        let rows: { chapter: string; verse: string }[];
+        if (numeric.includes(".")) {
+          // Numeric match on chapter + verse prefix. The chapter_verse
+          // label column is unreliable (ranges like '1.4-6', truncations
+          // like '1.1' for verse 10), so it must not be used for filtering.
+          const [chPart, vsPart] = numeric.split(".");
+          rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+            `SELECT chapter, verse FROM verses
+             WHERE CAST(chapter AS INTEGER) = ? AND verse LIKE ?
+             ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
+            [Number(chPart), `${vsPart}%`, limit + 1],
+          );
+        } else {
+          rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+            `SELECT chapter, verse FROM verses WHERE CAST(chapter AS INTEGER) = ?
+             ORDER BY CAST(verse AS INTEGER) LIMIT ?;`,
+            [Number(numeric), limit + 1],
+          );
+        }
+        const results = rows
+          .slice(0, limit)
+          .map((r) => ({
+            chapter: Number(r.chapter),
+            verse: Number(r.verse),
+            preview: "",
+          }));
+        return { results, hasMore: rows.length > limit };
       }
-      const results = rows
-        .slice(0, limit)
-        .map((r) => ({ chapter: Number(r.chapter), verse: Number(r.verse) }));
+      // Text search: substring match across shlokas and definitions.
+      // 701 rows, so LIKE is instant; no FTS index or native rebuild needed
+      // (expo.sqlite.enableFTS stays off). Case-insensitive for Latin text
+      // via lower(); Devanagari matches as-is. Minimum 2 chars.
+      if (q.length < 2 || q.length > 60) return { results: [], hasMore: false };
+      const like = `%${escapeLike(q)}%`;
+      const cols = [
+        "eng_shloka",
+        "sanskrit_shloka",
+        "hindi_shloka",
+        "telugu_shloka",
+        "eng_def",
+        "hindi_def",
+        "telugu_def",
+      ];
+      const match = cols.map((c) => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join("\n             OR ");
+      const first = cols
+        .map((c) => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN substr(${c}, 1, 90)`)
+        .join("\n        ");
+      const rows = await db.getAllAsync<{
+        chapter: string;
+        verse: string;
+        preview: string | null;
+      }>(
+        `SELECT chapter, verse,
+          CASE
+        ${first}
+            ELSE ''
+          END AS preview
+         FROM verses
+         WHERE ${match}
+         ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
+        [...Array<string>(cols.length).fill(like), ...Array<string>(cols.length).fill(like), limit + 1],
+      );
+      const results: SearchHit[] = rows.slice(0, limit).map((r) => ({
+        chapter: Number(r.chapter),
+        verse: Number(r.verse),
+        preview: (r.preview ?? "").replace(/\s+/g, " ").trim(),
+      }));
       return { results, hasMore: rows.length > limit };
     } catch (error) {
       console.error("Error searching verses:", error);
@@ -230,6 +288,10 @@ export function useDB() {
         "INSERT INTO history (date, time, chapter, verse) VALUES (?, ?, ?, ?);",
         [date, time, String(chapter), String(verse)],
       );
+      // Keep the newest 2000 visits so history stays instant to load.
+      await db.runAsync(
+        "DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 2000);",
+      );
     } catch (error) {
       console.error("Error recording history:", error);
     }
@@ -243,7 +305,7 @@ export function useDB() {
         time: string;
         chapter: string;
         verse: string;
-      }>("SELECT rowid, date, time, chapter, verse FROM history ORDER BY rowid DESC LIMIT 500;");
+      }>("SELECT rowid, date, time, chapter, verse FROM history ORDER BY rowid DESC LIMIT 2000;");
       return rows.map((r) => ({
         id: r.rowid,
         date: r.date,
