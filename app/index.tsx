@@ -60,11 +60,11 @@ export default function Home(): React.JSX.Element {
   };
 
   const showVerse = useCallback(
-    async (chapter: number, verseNum: number, record = true) => {
+    async (chapter: number, verseNum: number, record = true): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
-        return;
+        return false;
       }
       setError(null);
       setVerse(v);
@@ -75,6 +75,7 @@ export default function Home(): React.JSX.Element {
       } else if (lastRecorded.current === null) {
         lastRecorded.current = key;
       }
+      return true;
     },
     [getVerse, recordVisit],
   );
@@ -132,8 +133,10 @@ export default function Home(): React.JSX.Element {
     const raw = query.trim();
     const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
     if (match) {
-      setQuery("");
-      await showVerse(Number(match[1]), Number(match[2]));
+      // Keep the typed verse on failure so a typo can be fixed in place.
+      if (await showVerse(Number(match[1]), Number(match[2]))) {
+        setQuery("");
+      }
       return;
     }
     if (raw.length < 2) {
@@ -157,6 +160,19 @@ export default function Home(): React.JSX.Element {
       setError(`No matches for "${raw}"`);
     }
   };
+
+  // Live-typing guard message: short/long text queries are not searched
+  // (searchVerses returns empty), so say why instead of "No matches".
+  // Numeric queries always search (single digit = whole chapter).
+  const lengthHint = (() => {
+    const qq = query.trim();
+    if (qq === "" || /^\d+(\.\d*)?$/.test(qq.replace(/\s+/g, "."))) {
+      return null;
+    }
+    if (qq.length < 2) return "Type at least 2 characters to search.";
+    if (qq.length > 60) return "That search is too long — try a shorter phrase.";
+    return null;
+  })();
 
   useEffect(() => {
     const q = query.trim();
@@ -279,7 +295,7 @@ export default function Home(): React.JSX.Element {
               className="px-4 py-3.5 text-center"
               style={{ color: palette.inkFaint, fontSize: 14.5 }}
             >
-              No matches — try e.g. karma or 2.11
+              {lengthHint ?? "No matches — try e.g. karma or 2.11"}
             </Text>
           ) : (
             suggestions.map((s, i) => (

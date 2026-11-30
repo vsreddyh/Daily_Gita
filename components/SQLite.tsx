@@ -218,10 +218,12 @@ export function useDB() {
       // word-meanings dictionary. 701 rows, so LIKE is instant; no FTS
       // index or native rebuild needed (expo.sqlite.enableFTS stays off).
       // Case-insensitive for Latin text via lower(); Devanagari matches
-      // as-is. Minimum 2 chars (single-char queries are noise).
+      // as-is. Minimum 2 chars (single-char queries are noise). The dict
+      // is raw JSON, so pure-punctuation queries skip it — otherwise
+      // '": "'-style syntax would match nearly every row for no reason.
       if (q.length < 2 || q.length > 60) return { results: [], hasMore: false };
       const like = `%${escapeLike(q)}%`;
-      const cols = [
+      const textCols = [
         "eng_shloka",
         "sanskrit_shloka",
         "hindi_shloka",
@@ -229,8 +231,9 @@ export function useDB() {
         "eng_def",
         "hindi_def",
         "telugu_def",
-        "eng_dict",
       ];
+      const hasWordChar = /[A-Za-z0-9\u00C0-\uD7FF\uE000-\uFFFF]/.test(q);
+      const cols = hasWordChar ? [...textCols, "eng_dict"] : textCols;
       const match = cols.map((c) => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join("\n             OR ");
       const first = cols
         .map((c) => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN ${c}`)
