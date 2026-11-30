@@ -17,9 +17,12 @@ class WidgetModule(reactContext: ReactApplicationContext) :
   override fun getName(): String = "DailyGitaWidget"
 
   @ReactMethod
-  fun updateWidget(shloka: String, reference: String, promise: Promise) {
+  fun updateWidget(shloka: String, reference: String, chapter: Int, verse: Int, promise: Promise) {
     try {
-      GitaWidgetProvider.saveVerse(reactApplicationContext, shloka, reference)
+      GitaWidgetProvider.saveVerse(
+        reactApplicationContext,
+        GitaWidgetProvider.WidgetVerse(shloka, reference, chapter, verse)
+      )
       GitaWidgetProvider.updateAllWidgets(reactApplicationContext)
       promise.resolve(null)
     } catch (e: Exception) {

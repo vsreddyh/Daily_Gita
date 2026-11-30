@@ -5,7 +5,12 @@ const WidgetModule = (
   NativeModules as Record<string, unknown>
 ).DailyGitaWidget as
   | {
-      updateWidget: (shloka: string, reference: string) => Promise<void>;
+      updateWidget: (
+        shloka: string,
+        reference: string,
+        chapter: number,
+        verse: number,
+      ) => Promise<void>;
       requestPin: () => Promise<boolean>;
       getInstallerPackage: () => Promise<string | null | undefined>;
       getPrimaryAbi: () => Promise<string | null>;
@@ -34,7 +39,12 @@ export async function pushVerseToWidget(
     const text =
       shloka.length > 0 ? shloka : def.length > 0 ? def : "Daily Gita";
     const reference = `Chapter ${verse.chapter} · Verse ${verse.verse}`;
-    await WidgetModule.updateWidget(text, reference);
+    await WidgetModule.updateWidget(
+      text,
+      reference,
+      verse.chapter,
+      verse.verse,
+    );
   } catch (e) {
     console.log("[widget] update failed", e);
   }
