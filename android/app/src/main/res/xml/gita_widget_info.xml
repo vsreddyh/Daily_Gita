@@ -5,4 +5,9 @@
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/gita_widget"
     android:description="@string/gita_widget_desc"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:resizeMode="horizontal|vertical"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="110dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2" />

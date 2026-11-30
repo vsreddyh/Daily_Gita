@@ -21,6 +21,70 @@ export interface VerseRef {
   verse: number;
 }
 
+/** A search match: the verse plus a one-line snippet of what matched. */
+export interface SearchHit extends VerseRef {
+  /** Empty for numeric (chapter.verse) queries. */
+  preview: string;
+}
+
+/** Collapse separators so "2 11", "2.11" and "2 . 11" all read as
+ * chapter.verse. Single place both live search and submit use. */
+export function normalizeNumericQuery(raw: string): string {
+  return raw.replace(/\s*\.\s*/g, ".").replace(/\s+/g, ".");
+}
+
+function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/**
+ * 90-char window centred on the query match, with … affixes when trimmed.
+ * Falls back to a plain prefix when the query is absent (shouldn't happen
+ * for LIKE hits, but harmless if it does).
+ */
+function centerSnippet(text: string, q: string): string {
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(q);
+  if (at < 0) {
+    return text.length > 90 ? `${text.slice(0, 87).trimEnd()}…` : text;
+  }
+  const start = Math.max(0, at - 30);
+  const end = Math.min(text.length, start + 90);
+  const clipped = text.slice(start, end).trim();
+  return `${start > 0 ? "…" : ""}${clipped}${end < text.length ? "…" : ""}`;
+}
+
+/**
+ * One-line preview centred on the query match. Word-meanings come back
+ * as raw JSON, so surface the first matching "word — meaning" entry
+ * (centred like any other snippet) instead of the JSON itself.
+ */
+function buildPreview(matched: string, query: string): string {
+  const text = matched.replace(/\s+/g, " ").trim();
+  if (text === "") return "";
+  const q = query.toLowerCase();
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("{")) {
+    try {
+      const obj = JSON.parse(trimmed) as unknown;
+      if (obj && typeof obj === "object") {
+        for (const [word, meaning] of Object.entries(obj)) {
+          const entry = `${word} — ${String(meaning)}`;
+          if (entry.toLowerCase().includes(q)) {
+            return centerSnippet(entry, q);
+          }
+        }
+        // Valid word-meanings JSON but no single entry contains the
+        // query (the LIKE hit was on JSON syntax): no useful preview.
+        return "";
+      }
+    } catch {
+      // Not usable JSON: fall through to plain snippet logic.
+    }
+  }
+  return centerSnippet(text, q);
+}
+
 export interface HistoryEntry {
   id: number;
   date: string;
@@ -123,39 +187,97 @@ export function useDB() {
 
   /**
    * Live suggestions for the search box. Understands "2" (whole chapter),
-   * "2." / "2.1" (chapter.verse prefix) and "2 11" (space as separator).
-   * Returns matches sorted numerically, capped at `limit`.
+   * "2." / "2.1" (chapter.verse prefix) and "2 11" (space as separator);
+   * anything else is a text search over shlokas and definitions
+   * (transliteration included), same language columns the widget uses.
+   * Numeric matches sort numerically; text matches sort canonically.
    */
   const searchVerses = async (
     raw: string,
     limit = 30,
-  ): Promise<{ results: VerseRef[]; hasMore: boolean }> => {
+  ): Promise<{ results: SearchHit[]; hasMore: boolean }> => {
     try {
-      const q = raw.trim().replace(/\s+/g, ".");
-      if (!/^\d+(\.\d*)?$/.test(q)) return { results: [], hasMore: false };
-
-      let rows: { chapter: string; verse: string }[];
-      if (q.includes(".")) {
-        // Numeric match on chapter + verse prefix. The chapter_verse label
-        // column is unreliable (ranges like '1.4-6', truncations like '1.1'
-        // for verse 10), so it must not be used for filtering.
-        const [chPart, vsPart] = q.split(".");
-        rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-          `SELECT chapter, verse FROM verses
-           WHERE CAST(chapter AS INTEGER) = ? AND verse LIKE ?
-           ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
-          [Number(chPart), `${vsPart}%`, limit + 1],
-        );
-      } else {
-        rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-          `SELECT chapter, verse FROM verses WHERE CAST(chapter AS INTEGER) = ?
-           ORDER BY CAST(verse AS INTEGER) LIMIT ?;`,
-          [Number(q), limit + 1],
-        );
+      const q = raw.trim();
+      if (q === "") return { results: [], hasMore: false };
+      const numeric = normalizeNumericQuery(q);
+      if (/^\d+(\.\d*)?$/.test(numeric)) {
+        let rows: { chapter: string; verse: string }[];
+        if (numeric.includes(".")) {
+          // Numeric match on chapter + verse prefix. The chapter_verse
+          // label column is unreliable (ranges like '1.4-6', truncations
+          // like '1.1' for verse 10), so it must not be used for filtering.
+          const [chPart, vsPart] = numeric.split(".");
+          // Zero-padded prefixes ("2.01") normalize like the exact path
+          // (Number("01") === 1); empty prefix ("2.") matches all.
+          const vsNorm =
+            vsPart === "" ? "" : vsPart.replace(/^0+/, "") || "0";
+          rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+            `SELECT chapter, verse FROM verses
+             WHERE CAST(chapter AS INTEGER) = ? AND verse LIKE ?
+             ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
+            [Number(chPart), `${vsNorm}%`, limit + 1],
+          );
+        } else {
+          rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+            `SELECT chapter, verse FROM verses WHERE CAST(chapter AS INTEGER) = ?
+             ORDER BY CAST(verse AS INTEGER) LIMIT ?;`,
+            [Number(numeric), limit + 1],
+          );
+        }
+        const results = rows
+          .slice(0, limit)
+          .map((r) => ({
+            chapter: Number(r.chapter),
+            verse: Number(r.verse),
+            preview: "",
+          }));
+        return { results, hasMore: rows.length > limit };
       }
-      const results = rows
-        .slice(0, limit)
-        .map((r) => ({ chapter: Number(r.chapter), verse: Number(r.verse) }));
+      // Text search: substring match across shlokas, definitions and the
+      // word-meanings dictionary. 701 rows, so LIKE is instant; no FTS
+      // index or native rebuild needed (expo.sqlite.enableFTS stays off).
+      // Case-insensitive for Latin text via lower(); Devanagari matches
+      // as-is. Minimum 2 chars (single-char queries are noise). The dict
+      // is raw JSON, so pure-punctuation queries skip it — otherwise
+      // '": "'-style syntax would match nearly every row for no reason.
+      if (q.length < 2 || q.length > 60) return { results: [], hasMore: false };
+      const like = `%${escapeLike(q)}%`;
+      const textCols = [
+        "eng_shloka",
+        "sanskrit_shloka",
+        "hindi_shloka",
+        "telugu_shloka",
+        "eng_def",
+        "hindi_def",
+        "telugu_def",
+      ];
+      const hasWordChar = /[A-Za-z0-9\u00C0-\uD7FF\uE000-\uFFFF]/.test(q);
+      const cols = hasWordChar ? [...textCols, "eng_dict"] : textCols;
+      const match = cols.map((c) => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join("\n             OR ");
+      const first = cols
+        .map((c) => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN ${c}`)
+        .join("\n        ");
+      const likeParams = Array<string>(cols.length * 2).fill(like);
+      const rows = await db.getAllAsync<{
+        chapter: string;
+        verse: string;
+        matched: string | null;
+      }>(
+        `SELECT chapter, verse,
+          CASE
+        ${first}
+            ELSE ''
+          END AS matched
+         FROM verses
+         WHERE ${match}
+         ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
+        [...likeParams, limit + 1],
+      );
+      const results: SearchHit[] = rows.slice(0, limit).map((r) => ({
+        chapter: Number(r.chapter),
+        verse: Number(r.verse),
+        preview: buildPreview(r.matched ?? "", q),
+      }));
       return { results, hasMore: rows.length > limit };
     } catch (error) {
       console.error("Error searching verses:", error);
@@ -230,6 +352,10 @@ export function useDB() {
         "INSERT INTO history (date, time, chapter, verse) VALUES (?, ?, ?, ?);",
         [date, time, String(chapter), String(verse)],
       );
+      // Keep the newest 2000 visits so history stays instant to load.
+      await db.runAsync(
+        "DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 2000);",
+      );
     } catch (error) {
       console.error("Error recording history:", error);
     }
@@ -243,7 +369,7 @@ export function useDB() {
         time: string;
         chapter: string;
         verse: string;
-      }>("SELECT rowid, date, time, chapter, verse FROM history ORDER BY rowid DESC LIMIT 500;");
+      }>("SELECT rowid, date, time, chapter, verse FROM history ORDER BY rowid DESC LIMIT 2000;");
       return rows.map((r) => ({
         id: r.rowid,
         date: r.date,

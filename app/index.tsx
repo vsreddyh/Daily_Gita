@@ -20,6 +20,8 @@ import {
   shlokaFor,
   useDB,
   type Verse,
+  type SearchHit,
+  normalizeNumericQuery,
   type VerseRef,
 } from "../components/SQLite";
 import { resyncNotifications } from "../components/notifications";
@@ -40,7 +42,7 @@ export default function Home(): React.JSX.Element {
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [splashDone, setSplashDone] = useState(false);
-  const [suggestions, setSuggestions] = useState<VerseRef[]>([]);
+  const [suggestions, setSuggestions] = useState<SearchHit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
@@ -59,11 +61,11 @@ export default function Home(): React.JSX.Element {
   };
 
   const showVerse = useCallback(
-    async (chapter: number, verseNum: number, record = true) => {
+    async (chapter: number, verseNum: number, record = true): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
-        return;
+        return false;
       }
       setError(null);
       setVerse(v);
@@ -74,6 +76,7 @@ export default function Home(): React.JSX.Element {
       } else if (lastRecorded.current === null) {
         lastRecorded.current = key;
       }
+      return true;
     },
     [getVerse, recordVisit],
   );
@@ -128,14 +131,94 @@ export default function Home(): React.JSX.Element {
   };
 
   const submitSearch = async () => {
-    const match = query.trim().match(/^(\d+)\s*[.\s]\s*(\d+)$/);
-    if (!match) {
-      setError("Enter a verse like 2.11");
+    const raw = query.trim();
+    if (raw === "") {
       return;
     }
-    setQuery("");
-    await showVerse(Number(match[1]), Number(match[2]));
+    // A live debounce may still be pending: cancel it so its 8-row result
+    // cannot overwrite the 30-row submit result arriving later. The
+    // generation bump below additionally discards a live fetch that has
+    // already started.
+    if (liveTimer.current !== null) {
+      clearTimeout(liveTimer.current);
+      liveTimer.current = null;
+    }
+    const gen = ++searchGen.current;
+    const match = raw.match(/^(\d+)\s*[.\s]\s*(\d+)$/);
+    if (match) {
+      // Keep the typed verse on failure so a typo can be fixed in place,
+      // but never leave a stale dropdown or stuck spinner underneath.
+      if (await showVerse(Number(match[1]), Number(match[2]))) {
+        setQuery("");
+        setSuggestions([]);
+        setHasMore(false);
+        setSearching(false);
+      } else {
+        setSuggestions([]);
+        setHasMore(false);
+        setSearching(false);
+      }
+      return;
+    }
+    const fail = (message: string) => {
+      // Never leave a stale dropdown or a stuck spinner under an error.
+      setSuggestions([]);
+      setHasMore(false);
+      setSearching(false);
+      setError(message);
+    };
+    // Bare chapter digits ("2", "2.") list the chapter like the live
+    // path does; length guards are text-only.
+    if (!/^\d+(\.\d*)?$/.test(normalizeNumericQuery(raw))) {
+      if (raw.length < 2) {
+        fail("Type at least 2 characters to search.");
+        return;
+      }
+      if (raw.length > 60) {
+        fail("That search is too long — try a shorter phrase.");
+        return;
+      }
+    }
+    // Open directly only on a single unambiguous match, otherwise keep
+    // the list so nothing is lost. Discard if a newer search started
+    // while this one was in flight.
+    const { results, hasMore } = await searchVerses(raw, 30);
+    if (searchGen.current !== gen) {
+      return;
+    }
+    if (results.length === 1 && !hasMore && results[0]) {
+      await pickSuggestion(results[0]);
+    } else if (results.length > 0) {
+      setSuggestions(results);
+      setHasMore(hasMore);
+      setSearching(false);
+    } else {
+      fail(`No matches for "${raw}"`);
+    }
   };
+
+  // Live-typing guard message: short/long text queries are not searched
+  // (searchVerses returns empty), so say why instead of "No matches".
+  // Numeric queries always search (single digit = whole chapter).
+  const lengthHint = (() => {
+    const qq = query.trim();
+    if (qq === "" || /^\d+(\.\d*)?$/.test(normalizeNumericQuery(qq))) {
+      return null;
+    }
+    if (qq.length < 2) return "Type at least 2 characters to search.";
+    if (qq.length > 60) return "That search is too long — try a shorter phrase.";
+    return null;
+  })();
+
+  // Pending live-search timer, cancelled on submit so its 8-row result
+  // cannot overwrite the 30-row submit result when Search beats the
+  // 150ms debounce. The generation token covers fetches already
+  // in flight (see searchGen).
+  const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Search generation token: every new live keystroke or submit bumps
+  // it; async completions that are no longer current are discarded, so a
+  // slow live fetch can never overwrite a newer submit (or vice versa).
+  const searchGen = useRef(0);
 
   useEffect(() => {
     const q = query.trim();
@@ -143,19 +226,30 @@ export default function Home(): React.JSX.Element {
       return;
     }
     const t = setTimeout(() => {
+      liveTimer.current = null;
+      const gen = ++searchGen.current;
       void (async () => {
         const { results, hasMore: more } = await searchVerses(q, 8);
+        if (searchGen.current !== gen) {
+          return;
+        }
         setSuggestions(results);
         setHasMore(more);
         setSearching(false);
       })();
     }, 150);
-    return () => clearTimeout(t);
+    liveTimer.current = t;
+    return () => {
+      clearTimeout(t);
+      if (liveTimer.current === t) liveTimer.current = null;
+    };
     // searchVerses is stable in practice (same db); including it would retrigger every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
   const pickSuggestion = async (s: VerseRef) => {
+    // Clearing the query hides the dropdown, so a late live completion
+    // for the old query lands invisible — no invalidation needed here.
     setQuery("");
     setSuggestions([]);
     setHasMore(false);
@@ -204,7 +298,7 @@ export default function Home(): React.JSX.Element {
             }
             autoComplete="off"
             autoCorrect={false}
-            placeholder="Jump to verse · e.g. 2.11"
+            placeholder="Search · e.g. karma, योग, or 2.11"
             placeholderTextColor={palette.inkFaint}
             value={query}
             onChangeText={(text) => {
@@ -220,7 +314,6 @@ export default function Home(): React.JSX.Element {
             }}
             onSubmitEditing={submitSearch}
             returnKeyType="search"
-            keyboardType="numbers-and-punctuation"
             style={{ color: palette.ink, fontSize: 16, height: "100%" }}
           />
         </Input>
@@ -259,7 +352,7 @@ export default function Home(): React.JSX.Element {
               className="px-4 py-3.5 text-center"
               style={{ color: palette.inkFaint, fontSize: 14.5 }}
             >
-              No matches — try e.g. 2.11
+              {lengthHint ?? "No matches — try e.g. karma or 2.11"}
             </Text>
           ) : (
             suggestions.map((s, i) => (
@@ -278,6 +371,11 @@ export default function Home(): React.JSX.Element {
                   style={{ color: palette.ink, fontSize: 15.5 }}
                 >
                   Chapter {s.chapter} · Verse {s.verse}
+                  {s.preview.length > 0 ? (
+                    <Text style={{ color: palette.inkFaint, fontSize: 13 }}>
+                      {"\n"}{s.preview}
+                    </Text>
+                  ) : null}
                 </Text>
                 <Ionicons
                   name="chevron-forward"
