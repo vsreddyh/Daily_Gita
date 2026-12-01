@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { Alert, ScrollView } from "react-native";
 import { Box } from "../../components/gluestack/box";
+import { HStack } from "../../components/gluestack/hstack";
 import { VStack } from "../../components/gluestack/vstack";
 import { Text } from "../../components/gluestack/text";
 import { Pressable } from "../../components/gluestack/pressable";
@@ -8,6 +9,7 @@ import { Card } from "../../components/gluestack/card";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDB, type HistoryEntry } from "../../components/SQLite";
+import { getJourney, maybeAdvanceJourney, type JourneyState } from "../../components/journey";
 import { IconButton, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 
@@ -42,12 +44,15 @@ function isYesterday(date: string): boolean {
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory } = useDB();
+  const { getHistory, clearHistory, getSetting, setSetting, getChapterOpener } = useDB();
+  const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setEntries(await getHistory());
-  }, [getHistory]);
+    setJourney(await getJourney(getSetting));
+  }, [getHistory, getSetting]);
 
   useFocusEffect(
     useCallback((): void => {
@@ -55,11 +60,34 @@ export default function History(): React.JSX.Element {
     }, [load]),
   );
 
-  const openVerse = (entry: HistoryEntry): void => {
+  const openVerse = (
+    entry: Pick<HistoryEntry, "chapter" | "verse">,
+    source: string = "history",
+  ): void => {
+    setError(null);
     router.push({
       pathname: "/",
-      params: { chapter: String(entry.chapter), verse: String(entry.verse), from: "history" },
+      params: { chapter: String(entry.chapter), verse: String(entry.verse), from: source },
     });
+  };
+
+  const continueJourney = (): void => {
+    void (async (): Promise<void> => {
+      if (!journey || journey.finished) return;
+      setError(null);
+      // Validate first: a missing opener must not consume the day.
+      const v = await getChapterOpener(journey.chapter);
+      if (!v) {
+        setError(`Could not open Chapter ${journey.chapter}.`);
+        return;
+      }
+      // Count the day even if already on this opener (navigating would
+      // be a no-op and showVerse's dedup would skip the advance).
+      // maybeAdvanceJourney is idempotent, so calling it here and again
+      // from showVerse is safe.
+      setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
+      openVerse({ chapter: v.chapter, verse: v.verse }, "journey");
+    })();
   };
 
   const confirmClear = (): void => {
@@ -94,6 +122,8 @@ export default function History(): React.JSX.Element {
         return "verse of the day";
       case "link":
         return "opened";
+      case "journey":
+        return "journey";
       case "history":
         return "revisited";
       default:
@@ -126,7 +156,28 @@ export default function History(): React.JSX.Element {
           ) : undefined
         }
       />
-      {entries.length === 0 ? (
+      {error !== null ? (
+        <HStack
+          className="mx-5 mt-2.5 items-center gap-2 rounded-xl border p-3"
+          style={{
+            backgroundColor: "rgba(228, 105, 94, 0.12)",
+            borderColor: "rgba(228, 105, 94, 0.4)",
+          }}
+        >
+          <Ionicons
+            name="alert-circle-outline"
+            size={16}
+            color={palette.danger}
+          />
+          <Text style={{ flex: 1, color: "#F0938A", fontSize: 14 }}>
+            {error}
+          </Text>
+          <Pressable onPress={(): void => setError(null)} hitSlop={10}>
+            <Ionicons name="close" size={18} color={palette.inkFaint} />
+          </Pressable>
+        </HStack>
+      ) : null}
+      {entries.length === 0 && (journey === null || journey.finished) ? (
         <VStack className="flex-1 items-center justify-center p-10">
           <Ionicons
             name="time-outline"
@@ -155,6 +206,40 @@ export default function History(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
+          {journey !== null && !journey.finished ? (
+            <Pressable
+              onPress={journey.done >= journey.day ? undefined : continueJourney}
+              className="mb-5 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.18)",
+              }}
+              accessibilityRole={journey.done >= journey.day ? undefined : "button"}
+              accessibilityLabel={
+                journey.done >= journey.day
+                  ? `Journey day ${journey.day} done`
+                  : `Continue chapter journey, day ${journey.day} of 18`
+              }
+            >
+              <Box className="flex-1">
+                <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
+                  {journey.done >= journey.day
+                    ? `Journey · Day ${journey.day} done`
+                    : `Journey · Day ${journey.day} of 18`}
+                </Text>
+                <Text style={{ color: palette.inkDim, fontSize: 13.5 }}>
+                  {journey.done >= journey.day
+                    ? "See you tomorrow."
+                    : `Chapter ${journey.chapter} · ${journey.done} of 18 done`}
+                </Text>
+              </Box>
+              {journey.done >= journey.day ? null : (
+                <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                  Continue
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
           {dates.map((date: string) => (
             <Box key={date} className="mb-5">
               <Text

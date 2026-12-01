@@ -20,12 +20,18 @@ import { resyncNotifications } from "../../components/notifications";
 import { readStreak, recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
 import { resolveVoiceId } from "../../components/tts";
+import { getJourney, maybeAdvanceJourney, startJourney, type JourneyState } from "../../components/journey";
+
+import ViewShot, { type ViewShotRef } from "react-native-view-shot";
+import * as Sharing from "expo-sharing";
+import Svg, { Circle } from "react-native-svg";
 import { useLanguage } from "../../components/LanguageContext";
 import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 import SplashScreen from "../../components/SplashScreen";
 
-/** First sentence of the definition, as the headline takeaway. */
+
+/** First sentence of the English definition, as the headline takeaway. */
 function takeawayFor(verse: Verse): string {
   const def = definitionFor(verse, "en").replace(/\s+/g, " ").trim();
   const first = def.split(/(?<=[.!?])\s/)[0] ?? def;
@@ -40,13 +46,35 @@ function todayLine(): string {
   });
 }
 
+function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
+  const r = 20;
+  const c = 2 * Math.PI * r;
+  return (
+    <Svg width={52} height={52} viewBox="0 0 52 52" accessibilityLabel={`Journey progress ${Math.round(progress * 100)} percent`}>
+      <Circle cx={26} cy={26} r={r} stroke="rgba(185, 196, 214, 0.2)" strokeWidth={5} fill="none" />
+      <Circle
+        cx={26}
+        cy={26}
+        r={r}
+        stroke={palette.gold}
+        strokeWidth={5}
+        fill="none"
+        strokeDasharray={`${c}`}
+        strokeDashoffset={c * (1 - Math.min(1, Math.max(0, progress)))}
+        strokeLinecap="round"
+        transform="rotate(-90 26 26)"
+      />
+    </Svg>
+  );
+}
+
 export default function Home(): React.JSX.Element {
   const params = useLocalSearchParams<{
     chapter?: string;
     verse?: string;
     from?: string;
   }>();
-  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
+  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, getChapterOpener, recordVisit, getSetting, setSetting } =
     useDB();
   const { language } = useLanguage();
 
@@ -55,7 +83,13 @@ export default function Home(): React.JSX.Element {
   const [splashDone, setSplashDone] = useState(false);
   const [todayKey, setTodayKey] = useState<string | null>(null);
   const [streak, setStreak] = useState<number>(0);
+  const [journey, setJourney] = useState<JourneyState | null>(null);
+  const shotRef = useRef<ViewShotRef | null>(null);
   const [speaking, setSpeaking] = useState<boolean>(false);
+  const [sharing, setSharing] = useState<boolean>(false);
+  // Ref mirror of `sharing`: state updates need a re-render, so two taps
+  // in the same frame would both see false. The ref guards synchronously.
+  const sharingRef = useRef<boolean>(false);
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
   const todayKeyRef = useRef<string | null>(null);
@@ -80,12 +114,28 @@ export default function Home(): React.JSX.Element {
 
   useFocusEffect(
     useCallback((): (() => void) => {
+      // Tabs stay mounted: refresh journey progress, streak, and the
+      // verse-of-the-day marker on every return, or a midnight rollover
+      // would never show until the next navigation.
+      void (async (): Promise<void> => {
+        const [j, s, t] = await Promise.all([
+          getJourney(getSetting),
+          readStreak(getSetting),
+          getVerseOfDay(),
+        ]);
+        setJourney(j);
+        setStreak(s);
+        if (t) {
+          setTodayKey(`${t.chapter}.${t.verse}`);
+          todayKeyRef.current = `${t.chapter}.${t.verse}`;
+        }
+      })();
       // Invalidate through stopSpeaking (bumps the generation) so an
       // in-flight resolve/speak can never start after leaving the tab.
       return (): void => {
         stopSpeaking();
       };
-    }, [stopSpeaking]),
+    }, [getSetting, getVerseOfDay, stopSpeaking]),
   );
 
   const speakVerse = useCallback(
@@ -138,6 +188,7 @@ export default function Home(): React.JSX.Element {
       if (record && lastRecorded.current !== key) {
         lastRecorded.current = key;
         await recordVisit(v.chapter, v.verse, source ?? "link");
+        setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
       } else if (lastRecorded.current === null) {
         lastRecorded.current = key;
       }
@@ -163,6 +214,7 @@ export default function Home(): React.JSX.Element {
       }
       if (!cancelled) {
         setStreak(await readStreak(getSetting));
+        setJourney(await getJourney(getSetting));
       }
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
@@ -183,6 +235,7 @@ export default function Home(): React.JSX.Element {
           setVerse(today);
           lastRecorded.current = `${today.chapter}.${today.verse}`;
           await recordVisit(today.chapter, today.verse, "today");
+          setJourney(await maybeAdvanceJourney(getSetting, setSetting, today.chapter));
           if (!cancelled) {
             setStreak(await recordStreakDay(getSetting, setSetting));
           }
@@ -211,10 +264,79 @@ export default function Home(): React.JSX.Element {
   };
 
   const shareVerse = (v: Verse): void => {
-    const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}\n\nChapter ${v.chapter} · Verse ${v.verse} — Daily Gita`;
-    void Share.share({ message: text }).catch((e: unknown) => {
-      console.log("[today] share failed", e);
-    });
+    if (sharingRef.current) return;
+    sharingRef.current = true;
+    setSharing(true);
+    void (async (): Promise<void> => {
+      try {
+        if (!(await Sharing.isAvailableAsync())) {
+          throw new Error("no share sheet");
+        }
+        const shot = shotRef.current;
+        if (!shot) {
+          throw new Error("no capture target");
+        }
+        const uri = await shot.capture();
+        await Sharing.shareAsync(uri, {
+          mimeType: "image/png",
+          dialogTitle: "Share verse",
+        });
+        sharingRef.current = false;
+        setSharing(false);
+      } catch (e) {
+        console.log("[today] image share failed, falling back to text", e);
+        try {
+          const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}\n\nChapter ${v.chapter} · Verse ${v.verse} — Daily Gita`;
+          await Share.share({ message: text });
+        } catch (err) {
+          console.log("[today] text share failed", err);
+        } finally {
+          sharingRef.current = false;
+          setSharing(false);
+        }
+      }
+    })();
+  };
+
+  const openJourneyChapter = (): void => {
+    void (async (): Promise<void> => {
+      if (!journey || journey.finished) {
+        return;
+      }
+      const v = await getChapterOpener(journey.chapter);
+      if (!v) {
+        setError("Could not open that chapter.");
+        return;
+      }
+      if (verse && v.chapter === verse.chapter && v.verse === verse.verse) {
+        // Already there: the showVerse dedup would skip, so advance here.
+        // Clear any stale error first so success never leaves one behind.
+        setError(null);
+        setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
+        return;
+      }
+      await showVerse(v.chapter, v.verse, true, "journey");
+    })();
+  };
+
+  const beginJourney = (fresh: boolean): void => {
+    Alert.alert(
+      fresh ? "Start 18-day journey?" : "Start over?",
+      fresh
+        ? "One chapter a day for 18 days, starting with Chapter 1."
+        : "This clears your current journey progress and starts over.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Start",
+          onPress: (): void => {
+            void (async (): Promise<void> => {
+              setJourney(await startJourney(setSetting));
+            })();
+          },
+        },
+      ],
+    );
   };
 
   const comingSoon = (name: string): void => {
@@ -262,6 +384,13 @@ export default function Home(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
+          {/* This block doubles as the share image: ViewShot captures
+          exactly what is on screen, so a shared PNG can never be blank
+          (unlike an off-screen duplicate that might never lay out). */}
+          <ViewShot
+            ref={shotRef}
+            style={{ backgroundColor: palette.bg }}
+          >
           <Eyebrow>
             {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
           </Eyebrow>
@@ -342,6 +471,7 @@ export default function Home(): React.JSX.Element {
               {definitionFor(verse, language)}
             </Text>
           </Card>
+          </ViewShot>
 
           <HStack className="mt-1 gap-2.5">
             <Pressable
@@ -369,12 +499,13 @@ export default function Home(): React.JSX.Element {
             </Pressable>
             <Pressable
               className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
-              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
-              onPress={() => shareVerse(verse)}
-              accessibilityLabel="Share this verse"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)", opacity: sharing ? 0.5 : 1 }}
+              onPress={(): void => shareVerse(verse)}
+              accessibilityLabel={sharing ? "Preparing share image" : "Share this verse"}
+              disabled={sharing}
             >
               <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
-                Share
+                {sharing ? "Sharing…" : "Share"}
               </Text>
             </Pressable>
             <Pressable
@@ -420,6 +551,81 @@ export default function Home(): React.JSX.Element {
               ))}
             </HStack>
           </Card>
+
+          {journey === null ? (
+            <Card
+              className="mt-3 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.18)",
+              }}
+            >
+              <Box className="flex-1">
+                <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
+                  Read the whole Gita in 18 days
+                </Text>
+                <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                  One chapter a day, starting with Chapter 1.
+                </Text>
+              </Box>
+              <Pressable
+                onPress={() => beginJourney(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Start 18-day journey"
+              >
+                <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                  Start
+                </Text>
+              </Pressable>
+            </Card>
+          ) : (
+            <Card
+              className="mt-3 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.18)",
+              }}
+            >
+              <JourneyRing progress={journey.done / journey.total} />
+              <Box className="flex-1">
+                <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
+                  {journey.finished
+                    ? "Journey complete — all 18 chapters"
+                    : journey.done >= journey.day
+                      ? `Day ${journey.day} done — see you tomorrow`
+                      : `Day ${journey.day} of 18 · Chapter ${journey.chapter}`}
+                </Text>
+                <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                  {journey.finished
+                    ? "Start a new run whenever you like."
+                    : journey.done >= journey.day
+                      ? "Today's chapter is done."
+                      : `${journey.done} of 18 done — keep going.`}
+                </Text>
+              </Box>
+              {journey.finished ? (
+                <Pressable
+                  onPress={() => beginJourney(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Start the journey over"
+                >
+                  <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                    Start over
+                  </Text>
+                </Pressable>
+              ) : journey.done >= journey.day ? null : (
+                <Pressable
+                  onPress={openJourneyChapter}
+                  accessibilityRole="button"
+                  accessibilityLabel="Continue the journey"
+                >
+                  <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                    Continue
+                  </Text>
+                </Pressable>
+              )}
+            </Card>
+          )}
 
           <HStack className="mt-3 gap-2.5">
             <Pressable
