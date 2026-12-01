@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, ScrollView, Share } from "react-native";
+import * as Speech from "expo-speech";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
@@ -7,7 +8,7 @@ import { Heading } from "../../components/gluestack/heading";
 import { Pressable } from "../../components/gluestack/pressable";
 import { Spinner } from "../../components/gluestack/spinner";
 import { Card } from "../../components/gluestack/card";
-import { useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import {
   definitionFor,
@@ -16,7 +17,9 @@ import {
   type Verse,
 } from "../../components/SQLite";
 import { resyncNotifications } from "../../components/notifications";
+import { readStreak, recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
+import { resolveVoiceId } from "../../components/tts";
 import { useLanguage } from "../../components/LanguageContext";
 import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
@@ -51,8 +54,11 @@ export default function Home(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [todayKey, setTodayKey] = useState<string | null>(null);
+  const [streak, setStreak] = useState<number>(0);
+  const [speaking, setSpeaking] = useState<boolean>(false);
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
+  const todayKeyRef = useRef<string | null>(null);
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
   useEffect((): void => {
@@ -61,8 +67,66 @@ export default function Home(): React.JSX.Element {
     }
   }, [verse, language]);
 
+  // Generation token: a pending resolveVoiceId/speak invalidates when
+  // Stop (or a newer speak) happens first, so audio can never start
+  // after the user stopped it. expo-speech queues while speaking, so
+  // rapid Listen taps also collapse into the latest request.
+  const speakGen = useRef<number>(0);
+  const stopSpeaking = useCallback((): void => {
+    speakGen.current += 1;
+    void Speech.stop();
+    setSpeaking(false);
+  }, []);
+
+  useFocusEffect(
+    useCallback((): (() => void) => {
+      // Invalidate through stopSpeaking (bumps the generation) so an
+      // in-flight resolve/speak can never start after leaving the tab.
+      return (): void => {
+        stopSpeaking();
+      };
+    }, [stopSpeaking]),
+  );
+
+  const speakVerse = useCallback(
+    (v: Verse): void => {
+      const langTag = language === "hi" ? "hi" : language === "te" ? "te" : "en";
+      // English listens to the Latin transliteration (what the screen shows),
+      // never raw Devanagari through an English voice.
+      const spokenShloka =
+        language === "en" ? v.engShloka || v.sanskritShloka : shlokaFor(v, language);
+      const text = `${spokenShloka.replace(/\s+/g, " ").trim()}. ${definitionFor(v, language).replace(/\s+/g, " ").trim()}`;
+      const gen = ++speakGen.current;
+      void Speech.stop();
+      void (async (): Promise<void> => {
+        // Validated at use time so a stale or wrong-language voice can
+        // never be used, whatever path stored it.
+        const voiceId = await resolveVoiceId(getSetting, setSetting, langTag);
+        if (gen !== speakGen.current) return;
+        try {
+          Speech.speak(text, {
+            language: langTag,
+            ...(voiceId ? { voice: voiceId } : undefined),
+            rate: 0.95,
+            onStart: (): void => setSpeaking(true),
+            onDone: (): void => setSpeaking(false),
+            onStopped: (): void => setSpeaking(false),
+            onError: (): void => setSpeaking(false),
+          });
+        } catch (e) {
+          console.log("[today] TTS failed", e);
+          setSpeaking(false);
+        }
+      })();
+    },
+    [getSetting, language, setSetting],
+  );
+
   const showVerse = useCallback(
     async (chapter: number, verseNum: number, record: boolean = true, source?: string): Promise<boolean> => {
+      // Every verse change (buttons, search, deep links) stops audio so
+      // the old verse never recites over the new one.
+      stopSpeaking();
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
@@ -77,9 +141,12 @@ export default function Home(): React.JSX.Element {
       } else if (lastRecorded.current === null) {
         lastRecorded.current = key;
       }
+      if (todayKeyRef.current !== null && key === todayKeyRef.current) {
+        setStreak(await recordStreakDay(getSetting, setSetting));
+      }
       return true;
     },
-    [getVerse, recordVisit],
+    [getVerse, getSetting, recordVisit, setSetting, stopSpeaking],
   );
 
   useEffect(() => {
@@ -90,7 +157,13 @@ export default function Home(): React.JSX.Element {
       // on deep-link cold starts (widget/notification taps at VOTD).
       const today = await getVerseOfDay();
       if (cancelled) return;
-      if (today) setTodayKey(`${today.chapter}.${today.verse}`);
+      if (today) {
+        setTodayKey(`${today.chapter}.${today.verse}`);
+        todayKeyRef.current = `${today.chapter}.${today.verse}`;
+      }
+      if (!cancelled) {
+        setStreak(await readStreak(getSetting));
+      }
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
       if (!Number.isInteger(ch) && !Number.isInteger(vs) && initialized.current) {
@@ -110,6 +183,9 @@ export default function Home(): React.JSX.Element {
           setVerse(today);
           lastRecorded.current = `${today.chapter}.${today.verse}`;
           await recordVisit(today.chapter, today.verse, "today");
+          if (!cancelled) {
+            setStreak(await recordStreakDay(getSetting, setSetting));
+          }
         } else {
           setError("Could not load verses from the database.");
         }
@@ -123,6 +199,7 @@ export default function Home(): React.JSX.Element {
 
   const step = (dir: 1 | -1): void => {
     if (!verse) return;
+    stopSpeaking();
     void (async (): Promise<void> => {
       const adj = await getAdjacentVerse(verse.chapter, verse.verse, dir);
       if (adj === null) {
@@ -270,12 +347,24 @@ export default function Home(): React.JSX.Element {
             <Pressable
               className="h-[52px] flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl"
               style={{ backgroundColor: palette.gold }}
-              onPress={() => comingSoon("Listen")}
-              accessibilityLabel="Listen to this verse"
+              onPress={(): void => {
+                if (verse) {
+                  if (speaking) {
+                    stopSpeaking();
+                  } else {
+                    speakVerse(verse);
+                  }
+                }
+              }}
+              accessibilityLabel={speaking ? "Stop recitation" : "Listen to this verse"}
             >
-              <Ionicons name="play" size={18} color={palette.bgDeep} />
+              <Ionicons
+                name={speaking ? "square" : "play"}
+                size={18}
+                color={palette.bgDeep}
+              />
               <Text style={{ color: palette.bgDeep, fontSize: 15, fontWeight: "600" }}>
-                Listen
+                {speaking ? "Stop" : "Listen"}
               </Text>
             </Pressable>
             <Pressable
@@ -310,12 +399,26 @@ export default function Home(): React.JSX.Element {
             <Text style={{ fontSize: 26 }}>🔥</Text>
             <Box className="flex-1">
               <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
-                Daily streaks are coming
+                {streak > 0 ? `${streak}-day streak` : "Start your streak"}
               </Text>
               <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
-                Open the verse of the day to start yours.
+                {streak > 0
+                  ? "Open the verse of the day to keep it going."
+                  : "Open the verse of the day to start yours."}
               </Text>
             </Box>
+            <HStack className="gap-1.5">
+              {[0, 1, 2, 3, 4, 5, 6].map((i: number) => (
+                <Box
+                  key={i}
+                  className="h-[10px] w-[10px] rounded-full"
+                  style={{
+                    backgroundColor:
+                      i < Math.min(streak, 7) ? palette.gold : "rgba(185, 196, 214, 0.2)",
+                  }}
+                />
+              ))}
+            </HStack>
           </Card>
 
           <HStack className="mt-3 gap-2.5">
