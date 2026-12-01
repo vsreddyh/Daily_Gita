@@ -16,6 +16,7 @@ import {
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
+import * as Speech from "expo-speech";
 import { useLanguage } from "../../components/LanguageContext";
 import { useDB, type Language } from "../../components/SQLite";
 import {
@@ -98,6 +99,48 @@ export default function Settings(): React.JSX.Element {
     Platform.OS === "android" && Constants.appOwnership !== AppOwnership.Expo;
 
   const [installerTried, setInstallerTried] = useState(false);
+  const [voices, setVoices] = useState<Speech.Voice[]>([]);
+  const [voiceId, setVoiceId] = useState<string | null>(null);
+
+  const loadVoices = useCallback(async (): Promise<void> => {
+    try {
+      const all = await Speech.getAvailableVoicesAsync();
+      const code = language === "hi" ? "hi" : language === "te" ? "te" : "en";
+      const matching = all.filter((v) =>
+        v.language.toLowerCase().startsWith(code),
+      );
+      matching.sort((a: Speech.Voice, b: Speech.Voice): number =>
+        a.name.localeCompare(b.name),
+      );
+      setVoices(matching);
+      const saved = await getSetting("tts_voice");
+      setVoiceId(
+        saved !== null && matching.some((v) => v.identifier === saved)
+          ? saved
+          : null,
+      );
+    } catch (e) {
+      console.log("[settings] voices unavailable", e);
+      setVoices([]);
+      setVoiceId(null);
+    }
+  }, [getSetting, language]);
+
+  useEffect((): void => {
+    void loadVoices();
+  }, [loadVoices]);
+
+  const chooseVoice = useCallback(
+    async (id: string | null): Promise<void> => {
+      setVoiceId(id);
+      if (id === null) {
+        await setSetting("tts_voice", "");
+      } else {
+        await setSetting("tts_voice", id);
+      }
+    },
+    [setSetting],
+  );
 
   const lookupInstaller = useCallback(async (): Promise<void> => {
     try {
@@ -667,43 +710,70 @@ export default function Settings(): React.JSX.Element {
           className="mb-3.5 ml-1"
           style={{ color: palette.inkFaint, fontSize: 13.5 }}
         >
-          Recitation voice for Listen. Arriving in the next update.
+          Recitation voice for Listen, in your language.
         </Text>
         <Card
-          className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+          className="mb-3 gap-0 overflow-hidden rounded-[18px] border p-0 shadow-none"
           style={{
             backgroundColor: palette.card,
             borderColor: "rgba(183, 186, 0, 0.18)",
           }}
         >
-          <VStack className="flex-1">
-            <Text
-              style={{
-                color: palette.ink,
-                fontSize: 17,
-              }}
-            >
-              Meera
-            </Text>
-            <Text
-              className="mt-0.5"
-              style={{ color: palette.inkDim, fontSize: 14 }}
-            >
-              Default voice · not yet changeable
-            </Text>
-          </VStack>
           <Pressable
             onPress={(): void => {
-              Alert.alert("Voices", "More recitation voices arrive in the next update.");
+              void chooseVoice(null);
             }}
-            accessibilityRole="button"
-            accessibilityLabel="Change recitation voice"
+            className="flex-row items-center gap-2 px-[18px] py-3.5"
+            accessibilityRole="menuitem"
+            accessibilityLabel="Use system default voice"
           >
-            <Text style={{ color: palette.gold, fontSize: 14.5, fontWeight: "600" }}>
-              Change ▾
+            <Text
+              className="flex-1"
+              style={{ color: palette.ink, fontSize: 15.5 }}
+            >
+              System default
             </Text>
+            {voiceId === null ? (
+              <Ionicons name="checkmark" size={18} color={palette.gold} />
+            ) : null}
           </Pressable>
+          {voices.map((v: Speech.Voice, i: number, arr: Speech.Voice[]) => (
+            <Pressable
+              key={v.identifier}
+              onPress={(): void => {
+                void chooseVoice(v.identifier);
+              }}
+              className="flex-row items-center gap-2 px-[18px] py-3.5"
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: "rgba(185, 196, 214, 0.12)",
+              }}
+              accessibilityRole="menuitem"
+              accessibilityLabel={`Use voice ${v.name}`}
+            >
+              <VStack className="flex-1">
+                <Text style={{ color: palette.ink, fontSize: 15.5 }}>
+                  {v.name}
+                </Text>
+                <Text style={{ color: palette.inkFaint, fontSize: 12.5 }}>
+                  {v.language}
+                  {v.quality === Speech.VoiceQuality.Enhanced ? " · enhanced" : ""}
+                </Text>
+              </VStack>
+              {voiceId === v.identifier ? (
+                <Ionicons name="checkmark" size={18} color={palette.gold} />
+              ) : null}
+            </Pressable>
+          ))}
         </Card>
+        {voices.length === 0 ? (
+          <Text
+            className="mb-3.5 ml-1"
+            style={{ color: palette.inkFaint, fontSize: 13 }}
+          >
+            No voices found on this device — Listen uses the system default.
+          </Text>
+        ) : null}
 
         <Text
           className="mb-1 ml-1 mt-[26px]"
