@@ -23,6 +23,7 @@ import {
   resyncNotifications,
   scheduleTestNotification,
 } from "../../components/notifications";
+import { isVoiceGone } from "../../components/tts";
 import {
   beginDownload,
   checkForUpdate,
@@ -105,6 +106,13 @@ export default function Settings(): React.JSX.Element {
   const loadVoices = useCallback(async (): Promise<void> => {
     try {
       const all = await Speech.getAvailableVoicesAsync();
+      // Language may still be the "en" default while the persisted
+      // language loads: only persist a fallback when the stored id is
+      // absent from a complete engine list, never on an empty one.
+      const saved = await getSetting("tts_voice");
+      if (isVoiceGone(all, saved)) {
+        await setSetting("tts_voice", "");
+      }
       const code = language === "hi" ? "hi" : language === "te" ? "te" : "en";
       // "-language" entries are language packs, not voices. On-device
       // ("-local") voices sort first since the app is offline-first, but
@@ -121,15 +129,11 @@ export default function Settings(): React.JSX.Element {
           return place(a) - place(b) || a.name.localeCompare(b.name);
         });
       setVoices(matching);
-      const saved = await getSetting("tts_voice");
-      if (saved !== null && !matching.some((v: Speech.Voice): boolean => v.identifier === saved)) {
-        // Stored voice is gone or for another language: persist the
-        // fallback so future reads never see the stale id.
-        await setSetting("tts_voice", "");
-        setVoiceId(null);
-      } else {
-        setVoiceId(saved);
-      }
+      setVoiceId(
+        saved !== null && matching.some((v: Speech.Voice): boolean => v.identifier === saved)
+          ? saved
+          : null,
+      );
     } catch (e) {
       console.log("[settings] voices unavailable", e);
       setVoices([]);

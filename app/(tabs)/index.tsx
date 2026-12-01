@@ -67,15 +67,6 @@ export default function Home(): React.JSX.Element {
     }
   }, [verse, language]);
 
-  useFocusEffect(
-    useCallback((): (() => void) => {
-      return (): void => {
-        void Speech.stop();
-        setSpeaking(false);
-      };
-    }, []),
-  );
-
   // Generation token: a pending resolveVoiceId/speak invalidates when
   // Stop (or a newer speak) happens first, so audio can never start
   // after the user stopped it. expo-speech queues while speaking, so
@@ -86,6 +77,16 @@ export default function Home(): React.JSX.Element {
     void Speech.stop();
     setSpeaking(false);
   }, []);
+
+  useFocusEffect(
+    useCallback((): (() => void) => {
+      // Invalidate through stopSpeaking (bumps the generation) so an
+      // in-flight resolve/speak can never start after leaving the tab.
+      return (): void => {
+        stopSpeaking();
+      };
+    }, [stopSpeaking]),
+  );
 
   const speakVerse = useCallback(
     (v: Verse): void => {
