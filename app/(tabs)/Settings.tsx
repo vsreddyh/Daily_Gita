@@ -106,7 +106,7 @@ export default function Settings(): React.JSX.Element {
     try {
       const all = await Speech.getAvailableVoicesAsync();
       const code = language === "hi" ? "hi" : language === "te" ? "te" : "en";
-      const matching = all.filter((v) =>
+      const matching = all.filter((v: Speech.Voice): boolean =>
         v.language.toLowerCase().startsWith(code),
       );
       matching.sort((a: Speech.Voice, b: Speech.Voice): number =>
@@ -115,7 +115,7 @@ export default function Settings(): React.JSX.Element {
       setVoices(matching);
       const saved = await getSetting("tts_voice");
       setVoiceId(
-        saved !== null && matching.some((v) => v.identifier === saved)
+        saved !== null && matching.some((v: Speech.Voice): boolean => v.identifier === saved)
           ? saved
           : null,
       );
@@ -127,7 +127,9 @@ export default function Settings(): React.JSX.Element {
   }, [getSetting, language]);
 
   useEffect((): void => {
-    void loadVoices();
+    void (async (): Promise<void> => {
+      await loadVoices();
+    })();
   }, [loadVoices]);
 
   const chooseVoice = useCallback(

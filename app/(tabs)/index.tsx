@@ -88,7 +88,7 @@ export default function Home(): React.JSX.Element {
       void (async (): Promise<void> => {
         const voiceId = await getSetting("tts_voice");
         try {
-          await Speech.speak(text, {
+          Speech.speak(text, {
             language: langTag,
             ...(voiceId ? { voice: voiceId } : null),
             rate: 0.95,
