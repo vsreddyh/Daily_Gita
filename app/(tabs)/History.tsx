@@ -215,15 +215,21 @@ export default function History(): React.JSX.Element {
             >
               <Box className="flex-1">
                 <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
-                  Journey · Day {journey.day} of 18
+                  {journey.done >= journey.day
+                    ? `Journey · Day ${journey.day} done`
+                    : `Journey · Day ${journey.day} of 18`}
                 </Text>
                 <Text style={{ color: palette.inkDim, fontSize: 13.5 }}>
-                  Chapter {journey.chapter} · {journey.done} of 18 done
+                  {journey.done >= journey.day
+                    ? "See you tomorrow."
+                    : `Chapter ${journey.chapter} · ${journey.done} of 18 done`}
                 </Text>
               </Box>
-              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
-                Continue
-              </Text>
+              {journey.done >= journey.day ? null : (
+                <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                  Continue
+                </Text>
+              )}
             </Pressable>
           ) : null}
           {dates.map((date: string) => (

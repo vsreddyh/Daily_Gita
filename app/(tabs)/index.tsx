@@ -87,6 +87,9 @@ export default function Home(): React.JSX.Element {
   const shotRef = useRef<ViewShotRef | null>(null);
   const [speaking, setSpeaking] = useState<boolean>(false);
   const [sharing, setSharing] = useState<boolean>(false);
+  // Ref mirror of `sharing`: state updates need a re-render, so two taps
+  // in the same frame would both see false. The ref guards synchronously.
+  const sharingRef = useRef<boolean>(false);
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
   const todayKeyRef = useRef<string | null>(null);
@@ -245,7 +248,8 @@ export default function Home(): React.JSX.Element {
   };
 
   const shareVerse = (v: Verse): void => {
-    if (sharing) return;
+    if (sharingRef.current) return;
+    sharingRef.current = true;
     setSharing(true);
     void (async (): Promise<void> => {
       try {
@@ -261,6 +265,7 @@ export default function Home(): React.JSX.Element {
           mimeType: "image/png",
           dialogTitle: "Share verse",
         });
+        sharingRef.current = false;
         setSharing(false);
       } catch (e) {
         console.log("[today] image share failed, falling back to text", e);
@@ -270,6 +275,7 @@ export default function Home(): React.JSX.Element {
         } catch (err) {
           console.log("[today] text share failed", err);
         } finally {
+          sharingRef.current = false;
           setSharing(false);
         }
       }
@@ -569,12 +575,16 @@ export default function Home(): React.JSX.Element {
                 <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
                   {journey.finished
                     ? "Journey complete — all 18 chapters"
-                    : `Day ${journey.day} of 18 · Chapter ${journey.chapter}`}
+                    : journey.done >= journey.day
+                      ? `Day ${journey.day} done — see you tomorrow`
+                      : `Day ${journey.day} of 18 · Chapter ${journey.chapter}`}
                 </Text>
                 <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
                   {journey.finished
                     ? "Start a new run whenever you like."
-                    : `${journey.done} of 18 days done — keep going.`}
+                    : journey.done >= journey.day
+                      ? "Today's chapter is done."
+                      : `${journey.done} of 18 done — keep going.`}
                 </Text>
               </Box>
               {journey.finished ? (
@@ -587,7 +597,7 @@ export default function Home(): React.JSX.Element {
                     Start over
                   </Text>
                 </Pressable>
-              ) : (
+              ) : journey.done >= journey.day ? null : (
                 <Pressable
                   onPress={openJourneyChapter}
                   accessibilityRole="button"
