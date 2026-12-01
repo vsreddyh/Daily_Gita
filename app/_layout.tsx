@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Stack, useRouter } from "expo-router";
 import "./../assets/global.css";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import * as Font from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
@@ -11,9 +11,13 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LanguageProvider } from "../components/LanguageContext";
 import { GluestackUIProvider } from "../components/gluestack/gluestack-ui-provider";
 import { palette } from "../components/theme";
+import SplashScreen from "../components/SplashScreen";
 
 export default function RootLayout(): React.JSX.Element {
   const router = useRouter();
+  // App launch splash rendered here (above the tab navigator) so the
+  // bottom tab bar never shows underneath it.
+  const [splashDone, setSplashDone] = useState(false);
 
   const openFromNotification = (data: unknown): void => {
     if (typeof data !== "object" || data === null) return;
@@ -92,6 +96,11 @@ export default function RootLayout(): React.JSX.Element {
               <Stack.Screen name="PP" />
               <Stack.Screen name="Feedback" />
             </Stack>
+            {!splashDone ? (
+              <View style={styles.splashOverlay} pointerEvents="auto">
+                <SplashScreen onDone={() => setSplashDone(true)} />
+              </View>
+            ) : null}
           </LanguageProvider>
           </GluestackUIProvider>
         </SafeAreaProvider>
@@ -102,4 +111,13 @@ export default function RootLayout(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.bg },
+  splashOverlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    zIndex: 10,
+    elevation: 10,
+  },
 });
