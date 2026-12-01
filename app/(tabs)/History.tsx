@@ -60,11 +60,14 @@ export default function History(): React.JSX.Element {
     }, [load]),
   );
 
-  const openVerse = (entry: Pick<HistoryEntry, "chapter" | "verse">): void => {
+  const openVerse = (
+    entry: Pick<HistoryEntry, "chapter" | "verse">,
+    source: string = "history",
+  ): void => {
     setError(null);
     router.push({
       pathname: "/",
-      params: { chapter: String(entry.chapter), verse: String(entry.verse), from: "history" },
+      params: { chapter: String(entry.chapter), verse: String(entry.verse), from: source },
     });
   };
 
@@ -76,7 +79,7 @@ export default function History(): React.JSX.Element {
       const v = await getChapterOpener(journey.chapter);
       if (v) {
         setError(null);
-        openVerse({ chapter: v.chapter, verse: v.verse });
+        openVerse({ chapter: v.chapter, verse: v.verse }, "journey");
       } else {
         setError(`Could not open Chapter ${journey.chapter}.`);
       }

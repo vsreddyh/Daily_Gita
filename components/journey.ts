@@ -67,10 +67,10 @@ export async function startJourney(
 
 /**
  * Advance exactly one step, and only for the next unread chapter in
- * order (chapter === done + 1). Opening a later chapter early, or
- * re-opening the same chapter, never counts: progress can be neither
- * farmed nor skipped. Binge-reading ahead still works, one chapter
- * at a time. Idempotent and monotonic.
+ * order (chapter === done + 1), and only once the journey day has
+ * arrived (done < day). Opening a later chapter early, re-opening
+ * the same chapter, or binge-reading ahead of the calendar never
+ * counts: one chapter per day. Idempotent and monotonic.
  */
 export async function maybeAdvanceJourney(
   getSetting: (key: string) => Promise<string | null>,
@@ -79,7 +79,7 @@ export async function maybeAdvanceJourney(
 ): Promise<JourneyState | null> {
   const j = await getJourney(getSetting);
   if (!j || j.finished) return j;
-  if (chapter === j.done + 1) {
+  if (chapter === j.done + 1 && j.done < j.day) {
     const done = j.done + 1;
     await setSetting("journey_done", String(done));
     return { ...j, done, chapter: Math.min(done + 1, JOURNEY_DAYS), finished: done >= JOURNEY_DAYS };

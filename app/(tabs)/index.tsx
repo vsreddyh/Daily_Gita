@@ -216,6 +216,7 @@ export default function Home(): React.JSX.Element {
           setVerse(today);
           lastRecorded.current = `${today.chapter}.${today.verse}`;
           await recordVisit(today.chapter, today.verse, "today");
+          setJourney(await maybeAdvanceJourney(getSetting, setSetting, today.chapter));
           if (!cancelled) {
             setStreak(await recordStreakDay(getSetting, setSetting));
           }
@@ -281,18 +282,37 @@ export default function Home(): React.JSX.Element {
         return;
       }
       const v = await getChapterOpener(journey.chapter);
-      if (v) {
-        await showVerse(v.chapter, v.verse, true, "journey");
-      } else {
+      if (!v) {
         setError("Could not open that chapter.");
+        return;
       }
+      if (verse && v.chapter === verse.chapter && v.verse === verse.verse) {
+        // Already there: the showVerse dedup would skip, so advance here.
+        setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
+        return;
+      }
+      await showVerse(v.chapter, v.verse, true, "journey");
     })();
   };
 
-  const beginJourney = (): void => {
-    void (async (): Promise<void> => {
-      setJourney(await startJourney(setSetting));
-    })();
+  const beginJourney = (fresh: boolean): void => {
+    Alert.alert(
+      fresh ? "Start 18-day journey?" : "Start over?",
+      fresh
+        ? "One chapter a day for 18 days, starting with Chapter 1."
+        : "This clears your current journey progress and starts over.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Start",
+          onPress: (): void => {
+            void (async (): Promise<void> => {
+              setJourney(await startJourney(setSetting));
+            })();
+          },
+        },
+      ],
+    );
   };
 
   const comingSoon = (name: string): void => {
@@ -525,7 +545,7 @@ export default function Home(): React.JSX.Element {
                 </Text>
               </Box>
               <Pressable
-                onPress={beginJourney}
+                onPress={() => beginJourney(true)}
                 accessibilityRole="button"
                 accessibilityLabel="Start 18-day journey"
               >
@@ -557,7 +577,7 @@ export default function Home(): React.JSX.Element {
               </Box>
               {journey.finished ? (
                 <Pressable
-                  onPress={beginJourney}
+                  onPress={() => beginJourney(false)}
                   accessibilityRole="button"
                   accessibilityLabel="Start the journey over"
                 >
