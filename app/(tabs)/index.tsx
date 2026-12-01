@@ -114,12 +114,28 @@ export default function Home(): React.JSX.Element {
 
   useFocusEffect(
     useCallback((): (() => void) => {
+      // Tabs stay mounted: refresh journey progress, streak, and the
+      // verse-of-the-day marker on every return, or a midnight rollover
+      // would never show until the next navigation.
+      void (async (): Promise<void> => {
+        const [j, s, t] = await Promise.all([
+          getJourney(getSetting),
+          readStreak(getSetting),
+          getVerseOfDay(),
+        ]);
+        setJourney(j);
+        setStreak(s);
+        if (t) {
+          setTodayKey(`${t.chapter}.${t.verse}`);
+          todayKeyRef.current = `${t.chapter}.${t.verse}`;
+        }
+      })();
       // Invalidate through stopSpeaking (bumps the generation) so an
       // in-flight resolve/speak can never start after leaving the tab.
       return (): void => {
         stopSpeaking();
       };
-    }, [stopSpeaking]),
+    }, [getSetting, getVerseOfDay, stopSpeaking]),
   );
 
   const speakVerse = useCallback(

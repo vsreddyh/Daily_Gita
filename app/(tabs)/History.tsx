@@ -75,20 +75,18 @@ export default function History(): React.JSX.Element {
     void (async (): Promise<void> => {
       if (!journey || journey.finished) return;
       setError(null);
-      // Count the day first: if the user is already on this chapter's
-      // opener, navigating would be a no-op and the day would never be
-      // recorded. maybeAdvanceJourney is idempotent, so calling it here
-      // and again from showVerse is safe.
-      const target = journey.chapter;
-      setJourney(await maybeAdvanceJourney(getSetting, setSetting, target));
-      // getChapterOpener validates the chapter still resolves before
-      // navigating; surface the failure instead of silently doing nothing.
-      const v = await getChapterOpener(target);
-      if (v) {
-        openVerse({ chapter: v.chapter, verse: v.verse }, "journey");
-      } else {
-        setError(`Could not open Chapter ${target}.`);
+      // Validate first: a missing opener must not consume the day.
+      const v = await getChapterOpener(journey.chapter);
+      if (!v) {
+        setError(`Could not open Chapter ${journey.chapter}.`);
+        return;
       }
+      // Count the day even if already on this opener (navigating would
+      // be a no-op and showVerse's dedup would skip the advance).
+      // maybeAdvanceJourney is idempotent, so calling it here and again
+      // from showVerse is safe.
+      setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
+      openVerse({ chapter: v.chapter, verse: v.verse }, "journey");
     })();
   };
 
@@ -217,7 +215,11 @@ export default function History(): React.JSX.Element {
                 borderColor: "rgba(183, 186, 0, 0.18)",
               }}
               accessibilityRole={journey.done >= journey.day ? undefined : "button"}
-              accessibilityLabel={`Continue chapter journey, day ${journey.day} of 18`}
+              accessibilityLabel={
+                journey.done >= journey.day
+                  ? `Journey day ${journey.day} done`
+                  : `Continue chapter journey, day ${journey.day} of 18`
+              }
             >
               <Box className="flex-1">
                 <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
