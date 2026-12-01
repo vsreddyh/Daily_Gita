@@ -84,7 +84,11 @@ export default function Home(): React.JSX.Element {
     (v: Verse): void => {
       void Speech.stop();
       const langTag = language === "hi" ? "hi" : language === "te" ? "te" : "en";
-      const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}. ${definitionFor(v, language).replace(/\s+/g, " ").trim()}`;
+      // English listens to the Latin transliteration (what the screen shows),
+    // never raw Devanagari through an English voice.
+    const spokenShloka =
+      language === "en" ? v.engShloka || v.sanskritShloka : shlokaFor(v, language);
+    const text = `${spokenShloka.replace(/\s+/g, " ").trim()}. ${definitionFor(v, language).replace(/\s+/g, " ").trim()}`;
       void (async (): Promise<void> => {
         const voiceId = await getSetting("tts_voice");
         try {

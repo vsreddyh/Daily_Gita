@@ -47,6 +47,10 @@ export function LanguageProvider({ children }: { children: ReactNode }): React.J
       setLanguageState(lang);
       void (async (): Promise<void> => {
         await setSetting("language", lang);
+        // A voice picked for the old language would be wrong for the new
+        // one (e.g. an EN voice reading Hindi), so reset to the default.
+        // Settings re-lists voices for the new language on open.
+        await setSetting("tts_voice", "");
         // Notification bodies are rendered in the saved language, so rebuild
         // the schedule whenever the user switches.
         await resyncNotifications({ getSetting, setSetting, getVerseForDate });
