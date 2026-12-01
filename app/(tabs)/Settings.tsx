@@ -829,7 +829,6 @@ export default function Settings(): React.JSX.Element {
           ).map((item: { label: string; route: "/TOS" | "/PP" | "/Feedback" }) => (
             <Pressable
               key={item.label}
-              testID={`about-${item.label}`}
               onPress={(): void => {
                 router.push(item.route);
               }}
