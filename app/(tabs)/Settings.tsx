@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Platform, ScrollView } from "react-native";
+import { Alert, Platform, ScrollView, View } from "react-native";
+import { Picker } from "@react-native-picker/picker";
 import Constants, { AppOwnership } from "expo-constants";
 import { VStack } from "../../components/gluestack/vstack";
 import { HStack } from "../../components/gluestack/hstack";
@@ -46,7 +47,11 @@ const OPTIONS: { value: Language; label: string; native: string }[] = [
   { value: "te", label: "Telugu", native: "భగవద్గీత" },
 ];
 
-const TIMES = [6, 7, 8, 12, 18, 21];
+function formatTime(hour24: number, minute: number): string {
+  const period = hour24 < 12 ? "AM" : "PM";
+  const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${h12}:${String(minute).padStart(2, "0")} ${period}`;
+}
 
 export default function Settings(): React.JSX.Element {
   const router = useRouter();
@@ -56,6 +61,7 @@ export default function Settings(): React.JSX.Element {
   const [notifOn, setNotifOn] = useState(false);
   const [freq, setFreq] = useState("daily");
   const [hour, setHour] = useState(7);
+  const [minute, setMinute] = useState(0);
 
   const [updatePhase, setUpdatePhase] = useState<
     "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error"
@@ -150,16 +156,19 @@ export default function Settings(): React.JSX.Element {
   useEffect(() => {
     let cancelled = false;
     void (async (): Promise<void> => {
-      const [e, f, h] = await Promise.all([
+      const [e, f, h, m] = await Promise.all([
         getSetting("notif_enabled"),
         getSetting("notif_freq"),
         getSetting("notif_hour"),
+        getSetting("notif_minute"),
       ]);
       if (cancelled) return;
       setNotifOn(e === "1");
       if (f === "daily" || f === "hourly") setFreq(f);
       const hn = Number(h);
       if (Number.isInteger(hn) && hn >= 0 && hn < 24) setHour(hn);
+      const mn = Number(m);
+      if (Number.isInteger(mn) && mn >= 0 && mn < 60) setMinute(mn);
     })();
     return (): void => {
       cancelled = true;
@@ -192,10 +201,11 @@ export default function Settings(): React.JSX.Element {
     await resync();
   };
 
-  const changeHour = async (h: number): Promise<void> => {
+  const changeTime = async (h: number, m: number): Promise<void> => {
     setHour(h);
+    setMinute(m);
     await setSetting("notif_hour", String(h));
-    await setSetting("notif_minute", "0");
+    await setSetting("notif_minute", String(m));
     await resync();
   };
 
@@ -576,36 +586,88 @@ export default function Settings(): React.JSX.Element {
                   className="mb-3.5 ml-1"
                   style={{ color: palette.inkFaint, fontSize: 13.5 }}
                 >
-                  Time of day
+                  Time of day · {formatTime(hour, minute)}
                 </Text>
-                <HStack className="mb-3 flex-wrap gap-2.5">
-                  {TIMES.map((h: number): React.JSX.Element => (
-                    <Pressable
-                      key={h}
-                      onPress={() => changeHour(h)}
-                      className="rounded-full border-[1.5px] px-3.5 py-2.5"
-                      style={{
-                        borderColor:
-                          hour === h
-                            ? palette.gold
-                            : "rgba(183, 186, 0, 0.35)",
-                        backgroundColor:
-                          hour === h ? palette.gold : "transparent",
-                      }}
+                <View
+                  className="mb-3 flex-row items-center rounded-[18px] border-[1.5px] p-2"
+                  style={{
+                    backgroundColor: palette.card,
+                    borderColor: "rgba(183, 186, 0, 0.18)",
+                  }}
+                >
+                  <View className="flex-1">
+                    <Text
+                      className="text-center"
+                      style={{ color: palette.inkFaint, fontSize: 12 }}
                     >
-                      <Text
-                        style={{
-                          color:
-                            hour === h ? palette.bgDeep : palette.inkDim,
-                          fontSize: 14.5,
-                          fontWeight: "600",
-                        }}
-                      >
-                        {h < 12 ? `${h} AM` : h === 12 ? "12 PM" : `${h - 12} PM`}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </HStack>
+                      Hour
+                    </Text>
+                    <Picker
+                      selectedValue={hour % 12 === 0 ? 12 : hour % 12}
+                      onValueChange={(h12: number): void => {
+                        const period = hour < 12 ? "AM" : "PM";
+                        const h24 =
+                          period === "AM" ? h12 % 12 : (h12 % 12) + 12;
+                        void changeTime(h24, minute);
+                      }}
+                      style={{ color: palette.ink }}
+                    >
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(
+                        (h12: number) => (
+                          <Picker.Item
+                            key={h12}
+                            label={String(h12)}
+                            value={h12}
+                          />
+                        ),
+                      )}
+                    </Picker>
+                  </View>
+                  <Text style={{ color: palette.ink, fontSize: 22 }}>:</Text>
+                  <View className="flex-1">
+                    <Text
+                      className="text-center"
+                      style={{ color: palette.inkFaint, fontSize: 12 }}
+                    >
+                      Minute
+                    </Text>
+                    <Picker
+                      selectedValue={minute}
+                      onValueChange={(m: number): void => {
+                        void changeTime(hour, m);
+                      }}
+                      style={{ color: palette.ink }}
+                    >
+                      {Array.from({ length: 60 }, (_: unknown, m: number) => (
+                        <Picker.Item
+                          key={m}
+                          label={String(m).padStart(2, "0")}
+                          value={m}
+                        />
+                      ))}
+                    </Picker>
+                  </View>
+                  <View className="flex-1">
+                    <Text
+                      className="text-center"
+                      style={{ color: palette.inkFaint, fontSize: 12 }}
+                    >
+                      Period
+                    </Text>
+                    <Picker
+                      selectedValue={hour < 12 ? "AM" : "PM"}
+                      onValueChange={(p: string): void => {
+                        const h12 = hour % 12 === 0 ? 12 : hour % 12;
+                        const h24 = p === "AM" ? h12 % 12 : (h12 % 12) + 12;
+                        void changeTime(h24, minute);
+                      }}
+                      style={{ color: palette.ink }}
+                    >
+                      <Picker.Item label="AM" value="AM" />
+                      <Picker.Item label="PM" value="PM" />
+                    </Picker>
+                  </View>
+                </View>
               </>
             ) : (
               <Text
