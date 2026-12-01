@@ -106,9 +106,18 @@ export default function Settings(): React.JSX.Element {
     try {
       const all = await Speech.getAvailableVoicesAsync();
       const code = language === "hi" ? "hi" : language === "te" ? "te" : "en";
-      const matching = all.filter((v: Speech.Voice): boolean =>
-        v.language.toLowerCase().startsWith(code),
+      // "-language" entries are language packs, not voices. Prefer
+      // on-device ("-local") voices since the app is offline-first.
+      let matching = all.filter(
+        (v: Speech.Voice): boolean =>
+          v.language.toLowerCase().startsWith(code) &&
+          !/-language$/i.test(v.identifier),
       );
+      if (matching.some((v: Speech.Voice): boolean => /-local$/i.test(v.identifier))) {
+        matching = matching.filter(
+          (v: Speech.Voice): boolean => !/-network$/i.test(v.identifier),
+        );
+      }
       matching.sort((a: Speech.Voice, b: Speech.Voice): number =>
         a.name.localeCompare(b.name),
       );
@@ -759,6 +768,9 @@ export default function Settings(): React.JSX.Element {
                 </Text>
                 <Text style={{ color: palette.inkFaint, fontSize: 12.5 }}>
                   {v.language}
+                  {/-(local|network)$/i.test(v.identifier)
+                    ? ` · ${/-local$/i.test(v.identifier) ? "on this device" : "needs internet"}`
+                    : ""}
                   {v.quality === Speech.VoiceQuality.Enhanced ? " · enhanced" : ""}
                 </Text>
               </VStack>
