@@ -9,7 +9,7 @@ import { Card } from "../../components/gluestack/card";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDB, type HistoryEntry } from "../../components/SQLite";
-import { getJourney, type JourneyState } from "../../components/journey";
+import { getJourney, maybeAdvanceJourney, type JourneyState } from "../../components/journey";
 import { IconButton, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 
@@ -44,7 +44,7 @@ function isYesterday(date: string): boolean {
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory, getSetting, getChapterOpener } = useDB();
+  const { getHistory, clearHistory, getSetting, setSetting, getChapterOpener } = useDB();
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -74,14 +74,20 @@ export default function History(): React.JSX.Element {
   const continueJourney = (): void => {
     void (async (): Promise<void> => {
       if (!journey || journey.finished) return;
+      setError(null);
+      // Count the day first: if the user is already on this chapter's
+      // opener, navigating would be a no-op and the day would never be
+      // recorded. maybeAdvanceJourney is idempotent, so calling it here
+      // and again from showVerse is safe.
+      const target = journey.chapter;
+      setJourney(await maybeAdvanceJourney(getSetting, setSetting, target));
       // getChapterOpener validates the chapter still resolves before
       // navigating; surface the failure instead of silently doing nothing.
-      const v = await getChapterOpener(journey.chapter);
+      const v = await getChapterOpener(target);
       if (v) {
-        setError(null);
         openVerse({ chapter: v.chapter, verse: v.verse }, "journey");
       } else {
-        setError(`Could not open Chapter ${journey.chapter}.`);
+        setError(`Could not open Chapter ${target}.`);
       }
     })();
   };
@@ -204,13 +210,13 @@ export default function History(): React.JSX.Element {
         >
           {journey !== null && !journey.finished ? (
             <Pressable
-              onPress={continueJourney}
+              onPress={journey.done >= journey.day ? undefined : continueJourney}
               className="mb-5 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
               style={{
                 backgroundColor: palette.card,
                 borderColor: "rgba(183, 186, 0, 0.18)",
               }}
-              accessibilityRole="button"
+              accessibilityRole={journey.done >= journey.day ? undefined : "button"}
               accessibilityLabel={`Continue chapter journey, day ${journey.day} of 18`}
             >
               <Box className="flex-1">
