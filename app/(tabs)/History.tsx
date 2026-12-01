@@ -8,6 +8,7 @@ import { Card } from "../../components/gluestack/card";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDB, type HistoryEntry } from "../../components/SQLite";
+import { getJourney, type JourneyState } from "../../components/journey";
 import { IconButton, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 
@@ -42,12 +43,14 @@ function isYesterday(date: string): boolean {
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory } = useDB();
+  const { getHistory, clearHistory, getSetting, getChapterOpener } = useDB();
+  const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
 
   const load = useCallback(async (): Promise<void> => {
     setEntries(await getHistory());
-  }, [getHistory]);
+    setJourney(await getJourney(getSetting));
+  }, [getHistory, getSetting]);
 
   useFocusEffect(
     useCallback((): void => {
@@ -55,11 +58,22 @@ export default function History(): React.JSX.Element {
     }, [load]),
   );
 
-  const openVerse = (entry: HistoryEntry): void => {
+  const openVerse = (entry: Pick<HistoryEntry, "chapter" | "verse">): void => {
     router.push({
       pathname: "/",
       params: { chapter: String(entry.chapter), verse: String(entry.verse), from: "history" },
     });
+  };
+
+  const continueJourney = (): void => {
+    void (async (): Promise<void> => {
+      if (!journey || journey.finished) return;
+      // getChapterOpener validates the chapter still resolves before navigating.
+      const v = await getChapterOpener(journey.chapter);
+      if (v) {
+        openVerse({ chapter: v.chapter, verse: v.verse });
+      }
+    })();
   };
 
   const confirmClear = (): void => {
@@ -94,6 +108,8 @@ export default function History(): React.JSX.Element {
         return "verse of the day";
       case "link":
         return "opened";
+      case "journey":
+        return "journey";
       case "history":
         return "revisited";
       default:
@@ -155,6 +171,30 @@ export default function History(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
+          {journey !== null && !journey.finished ? (
+            <Pressable
+              onPress={continueJourney}
+              className="mb-5 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.18)",
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Continue chapter journey, day ${journey.day} of 18`}
+            >
+              <Box className="flex-1">
+                <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
+                  Journey · Day {journey.day} of 18
+                </Text>
+                <Text style={{ color: palette.inkDim, fontSize: 13.5 }}>
+                  Chapter {journey.chapter} · {journey.done} of 18 done
+                </Text>
+              </Box>
+              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                Continue
+              </Text>
+            </Pressable>
+          ) : null}
           {dates.map((date: string) => (
             <Box key={date} className="mb-5">
               <Text

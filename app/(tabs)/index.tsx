@@ -20,17 +20,16 @@ import { resyncNotifications } from "../../components/notifications";
 import { readStreak, recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
 import { resolveVoiceId } from "../../components/tts";
+import { getJourney, maybeAdvanceJourney, startJourney, type JourneyState } from "../../components/journey";
+import { ShareCard, takeawayFor } from "../../components/ShareCard";
+import ViewShot, { type ViewShotRef } from "react-native-view-shot";
+import * as Sharing from "expo-sharing";
+import Svg, { Circle } from "react-native-svg";
 import { useLanguage } from "../../components/LanguageContext";
 import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 import SplashScreen from "../../components/SplashScreen";
 
-/** First sentence of the definition, as the headline takeaway. */
-function takeawayFor(verse: Verse): string {
-  const def = definitionFor(verse, "en").replace(/\s+/g, " ").trim();
-  const first = def.split(/(?<=[.!?])\s/)[0] ?? def;
-  return first.length > 90 ? `${first.slice(0, 87).trimEnd()}…` : first;
-}
 
 function todayLine(): string {
   return new Date().toLocaleDateString("en-GB", {
@@ -40,13 +39,35 @@ function todayLine(): string {
   });
 }
 
+function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
+  const r = 20;
+  const c = 2 * Math.PI * r;
+  return (
+    <Svg width={52} height={52} viewBox="0 0 52 52" accessibilityLabel={`Journey progress ${Math.round(progress * 100)} percent`}>
+      <Circle cx={26} cy={26} r={r} stroke="rgba(185, 196, 214, 0.2)" strokeWidth={5} fill="none" />
+      <Circle
+        cx={26}
+        cy={26}
+        r={r}
+        stroke={palette.gold}
+        strokeWidth={5}
+        fill="none"
+        strokeDasharray={`${c}`}
+        strokeDashoffset={c * (1 - Math.min(1, Math.max(0, progress)))}
+        strokeLinecap="round"
+        transform="rotate(-90 26 26)"
+      />
+    </Svg>
+  );
+}
+
 export default function Home(): React.JSX.Element {
   const params = useLocalSearchParams<{
     chapter?: string;
     verse?: string;
     from?: string;
   }>();
-  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
+  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, getChapterOpener, recordVisit, getSetting, setSetting } =
     useDB();
   const { language } = useLanguage();
 
@@ -55,6 +76,8 @@ export default function Home(): React.JSX.Element {
   const [splashDone, setSplashDone] = useState(false);
   const [todayKey, setTodayKey] = useState<string | null>(null);
   const [streak, setStreak] = useState<number>(0);
+  const [journey, setJourney] = useState<JourneyState | null>(null);
+  const shotRef = useRef<ViewShotRef | null>(null);
   const [speaking, setSpeaking] = useState<boolean>(false);
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
@@ -138,6 +161,7 @@ export default function Home(): React.JSX.Element {
       if (record && lastRecorded.current !== key) {
         lastRecorded.current = key;
         await recordVisit(v.chapter, v.verse, source ?? "link");
+        setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
       } else if (lastRecorded.current === null) {
         lastRecorded.current = key;
       }
@@ -163,6 +187,7 @@ export default function Home(): React.JSX.Element {
       }
       if (!cancelled) {
         setStreak(await readStreak(getSetting));
+        setJourney(await getJourney(getSetting));
       }
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
@@ -211,10 +236,50 @@ export default function Home(): React.JSX.Element {
   };
 
   const shareVerse = (v: Verse): void => {
-    const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}\n\nChapter ${v.chapter} · Verse ${v.verse} — Daily Gita`;
-    void Share.share({ message: text }).catch((e: unknown) => {
-      console.log("[today] share failed", e);
-    });
+    void (async (): Promise<void> => {
+      try {
+        if (!(await Sharing.isAvailableAsync())) {
+          throw new Error("no share sheet");
+        }
+        const shot = shotRef.current;
+        if (!shot) {
+          throw new Error("no capture target");
+        }
+        const uri = await shot.capture();
+        await Sharing.shareAsync(uri, {
+          mimeType: "image/png",
+          dialogTitle: "Share verse",
+        });
+      } catch (e) {
+        console.log("[today] image share failed, falling back to text", e);
+        try {
+          const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}\n\nChapter ${v.chapter} · Verse ${v.verse} — Daily Gita`;
+          await Share.share({ message: text });
+        } catch (err) {
+          console.log("[today] text share failed", err);
+        }
+      }
+    })();
+  };
+
+  const openJourneyChapter = (): void => {
+    void (async (): Promise<void> => {
+      if (!journey || journey.finished) {
+        return;
+      }
+      const v = await getChapterOpener(journey.chapter);
+      if (v) {
+        await showVerse(v.chapter, v.verse, true, "journey");
+      } else {
+        setError("Could not open that chapter.");
+      }
+    })();
+  };
+
+  const beginJourney = (): void => {
+    void (async (): Promise<void> => {
+      setJourney(await startJourney(setSetting));
+    })();
   };
 
   const comingSoon = (name: string): void => {
@@ -420,6 +485,75 @@ export default function Home(): React.JSX.Element {
               ))}
             </HStack>
           </Card>
+
+          {journey === null ? (
+            <Card
+              className="mt-3 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.18)",
+              }}
+            >
+              <Box className="flex-1">
+                <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
+                  Read the whole Gita in 18 days
+                </Text>
+                <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                  One chapter a day, starting with Chapter 1.
+                </Text>
+              </Box>
+              <Pressable
+                onPress={beginJourney}
+                accessibilityRole="button"
+                accessibilityLabel="Start 18-day journey"
+              >
+                <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                  Start
+                </Text>
+              </Pressable>
+            </Card>
+          ) : (
+            <Card
+              className="mt-3 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.18)",
+              }}
+            >
+              <JourneyRing progress={journey.done / journey.total} />
+              <Box className="flex-1">
+                <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}>
+                  {journey.finished
+                    ? "Journey complete — all 18 chapters"
+                    : `Day ${journey.day} of 18 · Chapter ${journey.chapter}`}
+                </Text>
+                <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                  {journey.finished
+                    ? "Start again any time from History."
+                    : `${journey.done} of 18 days done — keep going.`}
+                </Text>
+              </Box>
+              {!journey.finished ? (
+                <Pressable
+                  onPress={openJourneyChapter}
+                  accessibilityRole="button"
+                  accessibilityLabel="Continue the journey"
+                >
+                  <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                    Continue
+                  </Text>
+                </Pressable>
+              ) : null}
+            </Card>
+          )}
+
+          {/* Off-screen share card: captured to a PNG on Share. */}
+          <ViewShot
+            ref={shotRef}
+            style={{ position: "absolute", left: -10000, top: 0 }}
+          >
+            <ShareCard verse={verse} language={language} />
+          </ViewShot>
 
           <HStack className="mt-3 gap-2.5">
             <Pressable

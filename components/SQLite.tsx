@@ -180,6 +180,7 @@ export function useDB(): {
     getVerseOfDay: () => Promise<Verse | null>;
     getVerseForDate: (date: Date) => Promise<Verse | null>;
     getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
+    getChapterOpener: (chapter: number) => Promise<Verse | null>;
     recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
     getHistory: () => Promise<HistoryEntry[]>;
     clearHistory: () => Promise<void>;
@@ -378,6 +379,20 @@ export function useDB(): {
     }
   };
 
+  /** First verse of a chapter in rowid order (chapter journeys). */
+  const getChapterOpener = async (chapter: number): Promise<Verse | null> => {
+    try {
+      const row = await db.getFirstAsync<{ chapter: string; verse: string }>(
+        "SELECT chapter, verse FROM verses WHERE CAST(chapter AS INTEGER) = ? ORDER BY rowid LIMIT 1;",
+        [chapter],
+      );
+      return row ? getVerse(Number(row.chapter), Number(row.verse)) : null;
+    } catch (error) {
+      console.error("Error fetching chapter opener:", error);
+      return null;
+    }
+  };
+
   const recordVisit = async (chapter: number, verse: number, source?: string): Promise<void> => {
     try {
       await ensureHistorySchema();
@@ -470,6 +485,7 @@ export function useDB(): {
     getVerseOfDay,
     getVerseForDate,
     getAdjacentVerse,
+    getChapterOpener,
     recordVisit,
     getHistory,
     clearHistory,
