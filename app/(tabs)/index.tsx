@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, ScrollView, Share } from "react-native";
-import * as Speech from "expo-speech";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
@@ -19,7 +18,6 @@ import {
 import { resyncNotifications } from "../../components/notifications";
 import { readStreak, recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
-import { resolveVoiceId } from "../../components/tts";
 import { getJourney, maybeAdvanceJourney, startJourney, type JourneyState } from "../../components/journey";
 
 import ViewShot, { type ViewShotRef } from "react-native-view-shot";
@@ -28,7 +26,6 @@ import Svg, { Circle } from "react-native-svg";
 import { useLanguage } from "../../components/LanguageContext";
 import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
-import SplashScreen from "../../components/SplashScreen";
 
 
 /** First sentence of the English definition, as the headline takeaway. */
@@ -80,12 +77,10 @@ export default function Home(): React.JSX.Element {
 
   const [verse, setVerse] = useState<Verse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [splashDone, setSplashDone] = useState(false);
   const [todayKey, setTodayKey] = useState<string | null>(null);
   const [streak, setStreak] = useState<number>(0);
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const shotRef = useRef<ViewShotRef | null>(null);
-  const [speaking, setSpeaking] = useState<boolean>(false);
   const [sharing, setSharing] = useState<boolean>(false);
   // Ref mirror of `sharing`: state updates need a re-render, so two taps
   // in the same frame would both see false. The ref guards synchronously.
@@ -100,17 +95,6 @@ export default function Home(): React.JSX.Element {
       void pushVerseToWidget(verse, language);
     }
   }, [verse, language]);
-
-  // Generation token: a pending resolveVoiceId/speak invalidates when
-  // Stop (or a newer speak) happens first, so audio can never start
-  // after the user stopped it. expo-speech queues while speaking, so
-  // rapid Listen taps also collapse into the latest request.
-  const speakGen = useRef<number>(0);
-  const stopSpeaking = useCallback((): void => {
-    speakGen.current += 1;
-    void Speech.stop();
-    setSpeaking(false);
-  }, []);
 
   useFocusEffect(
     useCallback((): (() => void) => {
@@ -130,53 +114,12 @@ export default function Home(): React.JSX.Element {
           todayKeyRef.current = `${t.chapter}.${t.verse}`;
         }
       })();
-      // Invalidate through stopSpeaking (bumps the generation) so an
-      // in-flight resolve/speak can never start after leaving the tab.
-      return (): void => {
-        stopSpeaking();
-      };
-    }, [getSetting, getVerseOfDay, stopSpeaking]),
-  );
-
-  const speakVerse = useCallback(
-    (v: Verse): void => {
-      const langTag = language === "hi" ? "hi" : language === "te" ? "te" : "en";
-      // English listens to the Latin transliteration (what the screen shows),
-      // never raw Devanagari through an English voice.
-      const spokenShloka =
-        language === "en" ? v.engShloka || v.sanskritShloka : shlokaFor(v, language);
-      const text = `${spokenShloka.replace(/\s+/g, " ").trim()}. ${definitionFor(v, language).replace(/\s+/g, " ").trim()}`;
-      const gen = ++speakGen.current;
-      void Speech.stop();
-      void (async (): Promise<void> => {
-        // Validated at use time so a stale or wrong-language voice can
-        // never be used, whatever path stored it.
-        const voiceId = await resolveVoiceId(getSetting, setSetting, langTag);
-        if (gen !== speakGen.current) return;
-        try {
-          Speech.speak(text, {
-            language: langTag,
-            ...(voiceId ? { voice: voiceId } : undefined),
-            rate: 0.95,
-            onStart: (): void => setSpeaking(true),
-            onDone: (): void => setSpeaking(false),
-            onStopped: (): void => setSpeaking(false),
-            onError: (): void => setSpeaking(false),
-          });
-        } catch (e) {
-          console.log("[today] TTS failed", e);
-          setSpeaking(false);
-        }
-      })();
-    },
-    [getSetting, language, setSetting],
+      return (): void => {};
+    }, [getSetting, getVerseOfDay]),
   );
 
   const showVerse = useCallback(
     async (chapter: number, verseNum: number, record: boolean = true, source?: string): Promise<boolean> => {
-      // Every verse change (buttons, search, deep links) stops audio so
-      // the old verse never recites over the new one.
-      stopSpeaking();
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
@@ -197,7 +140,7 @@ export default function Home(): React.JSX.Element {
       }
       return true;
     },
-    [getVerse, getSetting, recordVisit, setSetting, stopSpeaking],
+    [getVerse, getSetting, recordVisit, setSetting],
   );
 
   useEffect(() => {
@@ -252,7 +195,6 @@ export default function Home(): React.JSX.Element {
 
   const step = (dir: 1 | -1): void => {
     if (!verse) return;
-    stopSpeaking();
     void (async (): Promise<void> => {
       const adj = await getAdjacentVerse(verse.chapter, verse.verse, dir);
       if (adj === null) {
@@ -342,10 +284,6 @@ export default function Home(): React.JSX.Element {
   const comingSoon = (name: string): void => {
     Alert.alert(name, "Arriving in the next update.");
   };
-
-  if (!splashDone) {
-    return <SplashScreen onDone={() => setSplashDone(true)} />;
-  }
 
   const isToday = verse !== null && todayKey !== null && `${verse.chapter}.${verse.verse}` === todayKey;
 
@@ -476,35 +414,17 @@ export default function Home(): React.JSX.Element {
           <HStack className="mt-1 gap-2.5">
             <Pressable
               className="h-[52px] flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl"
-              style={{ backgroundColor: palette.gold }}
-              onPress={(): void => {
-                if (verse) {
-                  if (speaking) {
-                    stopSpeaking();
-                  } else {
-                    speakVerse(verse);
-                  }
-                }
-              }}
-              accessibilityLabel={speaking ? "Stop recitation" : "Listen to this verse"}
-            >
-              <Ionicons
-                name={speaking ? "square" : "play"}
-                size={18}
-                color={palette.bgDeep}
-              />
-              <Text style={{ color: palette.bgDeep, fontSize: 15, fontWeight: "600" }}>
-                {speaking ? "Stop" : "Listen"}
-              </Text>
-            </Pressable>
-            <Pressable
-              className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
-              style={{ borderColor: "rgba(183, 186, 0, 0.4)", opacity: sharing ? 0.5 : 1 }}
+              style={{ backgroundColor: palette.gold, opacity: sharing ? 0.5 : 1 }}
               onPress={(): void => shareVerse(verse)}
               accessibilityLabel={sharing ? "Preparing share image" : "Share this verse"}
               disabled={sharing}
             >
-              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+              <Ionicons
+                name="share-outline"
+                size={18}
+                color={palette.bgDeep}
+              />
+              <Text style={{ color: palette.bgDeep, fontSize: 15, fontWeight: "600" }}>
                 {sharing ? "Sharing…" : "Share"}
               </Text>
             </Pressable>
