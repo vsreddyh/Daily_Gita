@@ -31,9 +31,9 @@ function daysBetween(from: Date, to: Date): number {
 }
 
 export interface JourneyState {
-  /** 1-based day the user is on (capped at 18). */
+  /** 1-based calendar day of the journey (capped at 18). */
   day: number;
-  /** Chapter for the current day (day N -> chapter N). */
+  /** Next unread chapter (capped at 18). Sequential: no skipping. */
   chapter: number;
   /** Completed days. */
   done: number;
@@ -52,7 +52,8 @@ export async function getJourney(
   if (done >= JOURNEY_DAYS) {
     return { day: JOURNEY_DAYS, chapter: JOURNEY_DAYS, done, total: JOURNEY_DAYS, finished: true };
   }
-  return { day, chapter: day, done, total: JOURNEY_DAYS, finished: false };
+  // Next unread chapter, sequential: no skipping ahead.
+  return { day, chapter: Math.min(done + 1, JOURNEY_DAYS), done, total: JOURNEY_DAYS, finished: false };
 }
 
 export async function startJourney(
@@ -64,17 +65,12 @@ export async function startJourney(
   return { day: 1, chapter: 1, done: 0, total: JOURNEY_DAYS, finished: false };
 }
 
-export async function quitJourney(
-  setSetting: (key: string, value: string) => Promise<void>,
-): Promise<void> {
-  await setSetting("journey_start", "");
-  await setSetting("journey_done", "0");
-}
-
 /**
- * Advance the journey when the opened verse belongs to the current
- * journey day. Idempotent and monotonic. Returns the updated state
- * (or null when no journey is active).
+ * Advance exactly one step, and only for the next unread chapter in
+ * order (chapter === done + 1). Opening a later chapter early, or
+ * re-opening the same chapter, never counts: progress can be neither
+ * farmed nor skipped. Binge-reading ahead still works, one chapter
+ * at a time. Idempotent and monotonic.
  */
 export async function maybeAdvanceJourney(
   getSetting: (key: string) => Promise<string | null>,
@@ -83,9 +79,10 @@ export async function maybeAdvanceJourney(
 ): Promise<JourneyState | null> {
   const j = await getJourney(getSetting);
   if (!j || j.finished) return j;
-  if (chapter === j.chapter && j.done < j.day) {
-    await setSetting("journey_done", String(j.done + 1));
-    return { ...j, done: j.done + 1, finished: j.done + 1 >= JOURNEY_DAYS };
+  if (chapter === j.done + 1) {
+    const done = j.done + 1;
+    await setSetting("journey_done", String(done));
+    return { ...j, done, chapter: Math.min(done + 1, JOURNEY_DAYS), finished: done >= JOURNEY_DAYS };
   }
   return j;
 }

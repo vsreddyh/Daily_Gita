@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { Alert, ScrollView } from "react-native";
 import { Box } from "../../components/gluestack/box";
+import { HStack } from "../../components/gluestack/hstack";
 import { VStack } from "../../components/gluestack/vstack";
 import { Text } from "../../components/gluestack/text";
 import { Pressable } from "../../components/gluestack/pressable";
@@ -46,6 +47,7 @@ export default function History(): React.JSX.Element {
   const { getHistory, clearHistory, getSetting, getChapterOpener } = useDB();
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setEntries(await getHistory());
@@ -59,6 +61,7 @@ export default function History(): React.JSX.Element {
   );
 
   const openVerse = (entry: Pick<HistoryEntry, "chapter" | "verse">): void => {
+    setError(null);
     router.push({
       pathname: "/",
       params: { chapter: String(entry.chapter), verse: String(entry.verse), from: "history" },
@@ -68,10 +71,14 @@ export default function History(): React.JSX.Element {
   const continueJourney = (): void => {
     void (async (): Promise<void> => {
       if (!journey || journey.finished) return;
-      // getChapterOpener validates the chapter still resolves before navigating.
+      // getChapterOpener validates the chapter still resolves before
+      // navigating; surface the failure instead of silently doing nothing.
       const v = await getChapterOpener(journey.chapter);
       if (v) {
+        setError(null);
         openVerse({ chapter: v.chapter, verse: v.verse });
+      } else {
+        setError(`Could not open Chapter ${journey.chapter}.`);
       }
     })();
   };
@@ -142,7 +149,28 @@ export default function History(): React.JSX.Element {
           ) : undefined
         }
       />
-      {entries.length === 0 ? (
+      {error !== null ? (
+        <HStack
+          className="mx-5 mt-2.5 items-center gap-2 rounded-xl border p-3"
+          style={{
+            backgroundColor: "rgba(228, 105, 94, 0.12)",
+            borderColor: "rgba(228, 105, 94, 0.4)",
+          }}
+        >
+          <Ionicons
+            name="alert-circle-outline"
+            size={16}
+            color={palette.danger}
+          />
+          <Text style={{ flex: 1, color: "#F0938A", fontSize: 14 }}>
+            {error}
+          </Text>
+          <Pressable onPress={(): void => setError(null)} hitSlop={10}>
+            <Ionicons name="close" size={18} color={palette.inkFaint} />
+          </Pressable>
+        </HStack>
+      ) : null}
+      {entries.length === 0 && (journey === null || journey.finished) ? (
         <VStack className="flex-1 items-center justify-center p-10">
           <Ionicons
             name="time-outline"

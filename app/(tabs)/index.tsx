@@ -21,7 +21,7 @@ import { readStreak, recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
 import { resolveVoiceId } from "../../components/tts";
 import { getJourney, maybeAdvanceJourney, startJourney, type JourneyState } from "../../components/journey";
-import { ShareCard, takeawayFor } from "../../components/ShareCard";
+
 import ViewShot, { type ViewShotRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
 import Svg, { Circle } from "react-native-svg";
@@ -30,6 +30,13 @@ import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 import SplashScreen from "../../components/SplashScreen";
 
+
+/** First sentence of the English definition, as the headline takeaway. */
+function takeawayFor(verse: Verse): string {
+  const def = definitionFor(verse, "en").replace(/\s+/g, " ").trim();
+  const first = def.split(/(?<=[.!?])\s/)[0] ?? def;
+  return first.length > 90 ? `${first.slice(0, 87).trimEnd()}…` : first;
+}
 
 function todayLine(): string {
   return new Date().toLocaleDateString("en-GB", {
@@ -79,6 +86,7 @@ export default function Home(): React.JSX.Element {
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const shotRef = useRef<ViewShotRef | null>(null);
   const [speaking, setSpeaking] = useState<boolean>(false);
+  const [sharing, setSharing] = useState<boolean>(false);
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
   const todayKeyRef = useRef<string | null>(null);
@@ -236,6 +244,8 @@ export default function Home(): React.JSX.Element {
   };
 
   const shareVerse = (v: Verse): void => {
+    if (sharing) return;
+    setSharing(true);
     void (async (): Promise<void> => {
       try {
         if (!(await Sharing.isAvailableAsync())) {
@@ -250,6 +260,7 @@ export default function Home(): React.JSX.Element {
           mimeType: "image/png",
           dialogTitle: "Share verse",
         });
+        setSharing(false);
       } catch (e) {
         console.log("[today] image share failed, falling back to text", e);
         try {
@@ -257,6 +268,8 @@ export default function Home(): React.JSX.Element {
           await Share.share({ message: text });
         } catch (err) {
           console.log("[today] text share failed", err);
+        } finally {
+          setSharing(false);
         }
       }
     })();
@@ -327,6 +340,13 @@ export default function Home(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
+          {/* This block doubles as the share image: ViewShot captures
+          exactly what is on screen, so a shared PNG can never be blank
+          (unlike an off-screen duplicate that might never lay out). */}
+          <ViewShot
+            ref={shotRef}
+            style={{ backgroundColor: palette.bg }}
+          >
           <Eyebrow>
             {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
           </Eyebrow>
@@ -407,6 +427,7 @@ export default function Home(): React.JSX.Element {
               {definitionFor(verse, language)}
             </Text>
           </Card>
+          </ViewShot>
 
           <HStack className="mt-1 gap-2.5">
             <Pressable
@@ -434,12 +455,13 @@ export default function Home(): React.JSX.Element {
             </Pressable>
             <Pressable
               className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
-              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
-              onPress={() => shareVerse(verse)}
-              accessibilityLabel="Share this verse"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)", opacity: sharing ? 0.5 : 1 }}
+              onPress={(): void => shareVerse(verse)}
+              accessibilityLabel={sharing ? "Preparing share image" : "Share this verse"}
+              disabled={sharing}
             >
               <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
-                Share
+                {sharing ? "Sharing…" : "Share"}
               </Text>
             </Pressable>
             <Pressable
@@ -529,11 +551,21 @@ export default function Home(): React.JSX.Element {
                 </Text>
                 <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
                   {journey.finished
-                    ? "Start again any time from History."
+                    ? "Start a new run whenever you like."
                     : `${journey.done} of 18 days done — keep going.`}
                 </Text>
               </Box>
-              {!journey.finished ? (
+              {journey.finished ? (
+                <Pressable
+                  onPress={beginJourney}
+                  accessibilityRole="button"
+                  accessibilityLabel="Start the journey over"
+                >
+                  <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                    Start over
+                  </Text>
+                </Pressable>
+              ) : (
                 <Pressable
                   onPress={openJourneyChapter}
                   accessibilityRole="button"
@@ -543,17 +575,9 @@ export default function Home(): React.JSX.Element {
                     Continue
                   </Text>
                 </Pressable>
-              ) : null}
+              )}
             </Card>
           )}
-
-          {/* Off-screen share card: captured to a PNG on Share. */}
-          <ViewShot
-            ref={shotRef}
-            style={{ position: "absolute", left: -10000, top: 0 }}
-          >
-            <ShareCard verse={verse} language={language} />
-          </ViewShot>
 
           <HStack className="mt-3 gap-2.5">
             <Pressable
