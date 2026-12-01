@@ -19,6 +19,7 @@ import {
 import { resyncNotifications } from "../../components/notifications";
 import { readStreak, recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
+import { resolveVoiceId } from "../../components/tts";
 import { useLanguage } from "../../components/LanguageContext";
 import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
@@ -75,26 +76,36 @@ export default function Home(): React.JSX.Element {
     }, []),
   );
 
+  // Generation token: a pending resolveVoiceId/speak invalidates when
+  // Stop (or a newer speak) happens first, so audio can never start
+  // after the user stopped it. expo-speech queues while speaking, so
+  // rapid Listen taps also collapse into the latest request.
+  const speakGen = useRef<number>(0);
   const stopSpeaking = useCallback((): void => {
+    speakGen.current += 1;
     void Speech.stop();
     setSpeaking(false);
   }, []);
 
   const speakVerse = useCallback(
     (v: Verse): void => {
-      void Speech.stop();
       const langTag = language === "hi" ? "hi" : language === "te" ? "te" : "en";
       // English listens to the Latin transliteration (what the screen shows),
-    // never raw Devanagari through an English voice.
-    const spokenShloka =
-      language === "en" ? v.engShloka || v.sanskritShloka : shlokaFor(v, language);
-    const text = `${spokenShloka.replace(/\s+/g, " ").trim()}. ${definitionFor(v, language).replace(/\s+/g, " ").trim()}`;
+      // never raw Devanagari through an English voice.
+      const spokenShloka =
+        language === "en" ? v.engShloka || v.sanskritShloka : shlokaFor(v, language);
+      const text = `${spokenShloka.replace(/\s+/g, " ").trim()}. ${definitionFor(v, language).replace(/\s+/g, " ").trim()}`;
+      const gen = ++speakGen.current;
+      void Speech.stop();
       void (async (): Promise<void> => {
-        const voiceId = await getSetting("tts_voice");
+        // Validated at use time so a stale or wrong-language voice can
+        // never be used, whatever path stored it.
+        const voiceId = await resolveVoiceId(getSetting, setSetting, langTag);
+        if (gen !== speakGen.current) return;
         try {
           Speech.speak(text, {
             language: langTag,
-            ...(voiceId ? { voice: voiceId } : null),
+            ...(voiceId ? { voice: voiceId } : undefined),
             rate: 0.95,
             onStart: (): void => setSpeaking(true),
             onDone: (): void => setSpeaking(false),
@@ -107,11 +118,14 @@ export default function Home(): React.JSX.Element {
         }
       })();
     },
-    [getSetting, language],
+    [getSetting, language, setSetting],
   );
 
   const showVerse = useCallback(
     async (chapter: number, verseNum: number, record: boolean = true, source?: string): Promise<boolean> => {
+      // Every verse change (buttons, search, deep links) stops audio so
+      // the old verse never recites over the new one.
+      stopSpeaking();
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         setError("Verse not found.");
@@ -131,7 +145,7 @@ export default function Home(): React.JSX.Element {
       }
       return true;
     },
-    [getVerse, getSetting, recordVisit, setSetting],
+    [getVerse, getSetting, recordVisit, setSetting, stopSpeaking],
   );
 
   useEffect(() => {

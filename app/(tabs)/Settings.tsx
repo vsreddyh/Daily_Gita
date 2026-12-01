@@ -106,28 +106,30 @@ export default function Settings(): React.JSX.Element {
     try {
       const all = await Speech.getAvailableVoicesAsync();
       const code = language === "hi" ? "hi" : language === "te" ? "te" : "en";
-      // "-language" entries are language packs, not voices. Prefer
-      // on-device ("-local") voices since the app is offline-first.
-      let matching = all.filter(
-        (v: Speech.Voice): boolean =>
-          v.language.toLowerCase().startsWith(code) &&
-          !/-language$/i.test(v.identifier),
-      );
-      if (matching.some((v: Speech.Voice): boolean => /-local$/i.test(v.identifier))) {
-        matching = matching.filter(
-          (v: Speech.Voice): boolean => !/-network$/i.test(v.identifier),
-        );
-      }
-      matching.sort((a: Speech.Voice, b: Speech.Voice): number =>
-        a.name.localeCompare(b.name),
-      );
+      // "-language" entries are language packs, not voices. On-device
+      // ("-local") voices sort first since the app is offline-first, but
+      // network voices stay selectable as a fallback (labelled so).
+      const matching = all
+        .filter(
+          (v: Speech.Voice): boolean =>
+            v.language.toLowerCase().startsWith(code) &&
+            !/-language$/i.test(v.identifier),
+        )
+        .sort((a: Speech.Voice, b: Speech.Voice): number => {
+          const place = (v: Speech.Voice): number =>
+            /-local$/i.test(v.identifier) ? 0 : /-network$/i.test(v.identifier) ? 2 : 1;
+          return place(a) - place(b) || a.name.localeCompare(b.name);
+        });
       setVoices(matching);
       const saved = await getSetting("tts_voice");
-      setVoiceId(
-        saved !== null && matching.some((v: Speech.Voice): boolean => v.identifier === saved)
-          ? saved
-          : null,
-      );
+      if (saved !== null && !matching.some((v: Speech.Voice): boolean => v.identifier === saved)) {
+        // Stored voice is gone or for another language: persist the
+        // fallback so future reads never see the stale id.
+        await setSetting("tts_voice", "");
+        setVoiceId(null);
+      } else {
+        setVoiceId(saved);
+      }
     } catch (e) {
       console.log("[settings] voices unavailable", e);
       setVoices([]);
