@@ -22,7 +22,7 @@ export async function resolveVoiceId(
   } catch {
     return undefined;
   }
-  const match = voices.find((v) => v.identifier === saved);
+  const match = voices.find((v: Speech.Voice): boolean => v.identifier === saved);
   if (match && match.language.toLowerCase().startsWith(langTag)) {
     return saved;
   }

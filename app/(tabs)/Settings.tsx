@@ -135,7 +135,7 @@ export default function Settings(): React.JSX.Element {
       setVoices([]);
       setVoiceId(null);
     }
-  }, [getSetting, language]);
+  }, [getSetting, language, setSetting]);
 
   useEffect((): void => {
     void (async (): Promise<void> => {
