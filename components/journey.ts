@@ -1,12 +1,14 @@
 /**
- * Chapter journeys: an 18-day guided read, chapter N on day N.
+ * Chapter journeys: an 18-day guided read, one chapter per calendar day.
  * State lives in settings (no schema change):
  * - journey_start: ISO date (yyyy-mm-dd) the journey began, or "" if none.
- * - journey_done: number of completed journey days (0-18).
+ * - journey_done: number of completed chapters (0-18).
+ * - journey_last: ISO date of the most recent advance, or "" if none.
  *
- * A day completes when the user opens any verse of that day's chapter.
- * History already records every visit, so completion derives from visits:
- * this module only stores the lightweight counters.
+ * Completion is tracked by the counter, advanced only when the next
+ * unread chapter is opened on a new calendar day. History rows are
+ * the audit trail (each opening is recorded with source "journey"),
+ * but clearing history never touches journey progress.
  */
 
 export const JOURNEY_DAYS = 18;
@@ -35,7 +37,7 @@ export interface JourneyState {
   day: number;
   /** Next unread chapter (capped at 18). Sequential: no skipping. */
   chapter: number;
-  /** Completed days. */
+  /** Completed chapters. */
   done: number;
   total: number;
   finished: boolean;
@@ -62,15 +64,16 @@ export async function startJourney(
   const now = new Date();
   await setSetting("journey_start", isoDay(now));
   await setSetting("journey_done", "0");
+  await setSetting("journey_last", "");
   return { day: 1, chapter: 1, done: 0, total: JOURNEY_DAYS, finished: false };
 }
 
 /**
- * Advance exactly one step, and only for the next unread chapter in
- * order (chapter === done + 1), and only once the journey day has
- * arrived (done < day). Opening a later chapter early, re-opening
- * the same chapter, or binge-reading ahead of the calendar never
- * counts: one chapter per day. Idempotent and monotonic.
+ * Advance exactly one chapter: the next unread one in order
+ * (chapter === done + 1), and at most once per calendar day.
+ * Opening a later chapter early, re-opening the same chapter, or
+ * binge-reading several chapters in one day never counts more than the
+ * day's single chapter. Idempotent and monotonic.
  */
 export async function maybeAdvanceJourney(
   getSetting: (key: string) => Promise<string | null>,
@@ -79,9 +82,11 @@ export async function maybeAdvanceJourney(
 ): Promise<JourneyState | null> {
   const j = await getJourney(getSetting);
   if (!j || j.finished) return j;
-  if (chapter === j.done + 1 && j.done < j.day) {
+  const lastAdvance = await getSetting("journey_last");
+  if (chapter === j.done + 1 && lastAdvance !== isoDay(new Date())) {
     const done = j.done + 1;
     await setSetting("journey_done", String(done));
+    await setSetting("journey_last", isoDay(new Date()));
     return { ...j, done, chapter: Math.min(done + 1, JOURNEY_DAYS), finished: done >= JOURNEY_DAYS };
   }
   return j;

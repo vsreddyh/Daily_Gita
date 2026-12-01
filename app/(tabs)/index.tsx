@@ -288,6 +288,8 @@ export default function Home(): React.JSX.Element {
       }
       if (verse && v.chapter === verse.chapter && v.verse === verse.verse) {
         // Already there: the showVerse dedup would skip, so advance here.
+        // Clear any stale error first so success never leaves one behind.
+        setError(null);
         setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
         return;
       }
