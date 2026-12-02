@@ -206,6 +206,7 @@ export function useDB(): {
     getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
     getChapterOpener: (chapter: number) => Promise<Verse | null>;
     recordVisit: (chapter: number, verse: number, source?: string) => Promise<boolean>;
+    getRecentSearches: (limit?: number) => Promise<VerseRef[]>;
     getHistory: () => Promise<HistoryEntry[] | null>;
     clearHistory: () => Promise<boolean>;
     isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
@@ -419,6 +420,33 @@ export function useDB(): {
     } catch (error) {
       console.error("Error stepping to adjacent verse:", error);
       return null;
+    }
+  };
+
+  /** Latest explicitly searched or jumped-to verses, newest first,
+   * deduped. Powers the search empty state; History remains the full log. */
+  const getRecentSearches = async (limit: number = 5): Promise<VerseRef[]> => {
+    try {
+      await ensureHistorySchema();
+      const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+        "SELECT chapter, verse FROM history WHERE source IN ('search', 'jump') ORDER BY rowid DESC LIMIT 50;",
+      );
+      const seen = new Set<string>();
+      const out: VerseRef[] = [];
+      for (const r of rows) {
+        const chapter = Number(r.chapter);
+        const verse = Number(r.verse);
+        if (!Number.isInteger(chapter) || !Number.isInteger(verse)) continue;
+        const key = `${chapter}.${verse}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ chapter, verse });
+        if (out.length >= limit) break;
+      }
+      return out;
+    } catch (error) {
+      console.error("Error fetching recent searches:", error);
+      return [];
     }
   };
 
@@ -654,6 +682,7 @@ export function useDB(): {
     getAdjacentVerse,
     getChapterOpener,
     recordVisit,
+    getRecentSearches,
     getHistory,
     clearHistory,
     isSaved,

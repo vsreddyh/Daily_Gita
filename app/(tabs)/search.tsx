@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
 import { Pressable } from "../../components/gluestack/pressable";
 import { Input, InputField } from "../../components/gluestack/input";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import {
   normalizeNumericQuery,
   SEARCH_LIMITS,
@@ -16,14 +16,32 @@ import {
 import { Screen, TopBar } from "../../components/ui";
 import { palette } from "../../components/theme";
 
+const EXAMPLES: { text: string; hint: string }[] = [
+  { text: "karma", hint: "an English word" },
+  { text: "योग", hint: "Devanagari" },
+  { text: "2.11", hint: "chapter · verse" },
+];
+
 export default function Search(): React.JSX.Element {
   const router = useRouter();
-  const { getVerse, searchVerses } = useDB();
+  const { getVerse, searchVerses, getRecentSearches } = useDB();
   const [query, setQuery] = useState<string>("");
   const [suggestions, setSuggestions] = useState<SearchHit[]>([]);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [searching, setSearching] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<VerseRef[]>([]);
+
+  const loadRecent = useCallback(async (): Promise<void> => {
+    setRecent(await getRecentSearches(5));
+  }, [getRecentSearches]);
+
+  // Refresh on every return so verses opened from here show up below.
+  useFocusEffect(
+    useCallback((): void => {
+      void loadRecent();
+    }, [loadRecent]),
+  );
 
   // Pending live-search timer, cancelled on submit so its narrow result
   // cannot overwrite the wider submit result arriving later.
@@ -42,6 +60,14 @@ export default function Search(): React.JSX.Element {
       pathname: "/",
       params: { chapter: String(s.chapter), verse: String(s.verse), from: "search" },
     });
+  };
+
+  /** Tapping an example just fills the box; the live search below takes
+   * over from there, so submit guards and behavior stay untouched. */
+  const runExample = (text: string): void => {
+    setError(null);
+    setSearching(true);
+    setQuery(text);
   };
 
   const fail = (message: string): void => {
@@ -211,6 +237,93 @@ export default function Search(): React.JSX.Element {
           </Pressable>
         ) : null}
       </HStack>
+
+      {query.trim() === "" ? (
+        <>
+          <Box
+            className="mx-5 mt-2 rounded-2xl border p-[18px]"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.25)",
+            }}
+          >
+            <Text
+              className="uppercase"
+              style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
+            >
+              Try searching for
+            </Text>
+            <Text
+              className="mt-1.5"
+              style={{ color: palette.inkDim, fontSize: 13.5 }}
+            >
+              Words, Devanagari, or chapter · verse.
+            </Text>
+            <HStack className="mt-3 flex-wrap gap-2">
+              {EXAMPLES.map((e: { text: string; hint: string }) => (
+                <Pressable
+                  key={e.text}
+                  onPress={(): void => runExample(e.text)}
+                  className="flex-row items-center gap-1.5 rounded-full border px-3.5 py-2"
+                  style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Search for ${e.text} (${e.hint})`}
+                >
+                  <Ionicons name="search-outline" size={14} color={palette.gold} />
+                  <Text style={{ color: palette.ink, fontSize: 14 }}>
+                    {e.text}
+                  </Text>
+                  <Text style={{ color: palette.inkFaint, fontSize: 12 }}>
+                    {e.hint}
+                  </Text>
+                </Pressable>
+              ))}
+            </HStack>
+          </Box>
+
+          {recent.length > 0 ? (
+            <Box
+              className="mx-5 mt-3 overflow-hidden rounded-2xl border"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: "rgba(183, 186, 0, 0.25)",
+              }}
+            >
+              <Text
+                className="px-4 pb-1 pt-3.5 uppercase"
+                style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
+              >
+                Recent searches
+              </Text>
+              {recent.map((s: VerseRef, i: number, arr: VerseRef[]) => (
+                <Pressable
+                  key={`${s.chapter}.${s.verse}`}
+                  onPress={(): void => pickSuggestion(s)}
+                  className="flex-row items-center gap-2 border-b px-4 py-3"
+                  style={{
+                    borderBottomColor: "rgba(185, 196, 214, 0.12)",
+                    borderBottomWidth: i === arr.length - 1 ? 0 : 1,
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open Chapter ${s.chapter} Verse ${s.verse}`}
+                >
+                  <Text
+                    className="flex-1"
+                    style={{ color: palette.ink, fontSize: 15.5 }}
+                  >
+                    Chapter {s.chapter} · Verse {s.verse}
+                  </Text>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={palette.inkFaint}
+                  />
+                </Pressable>
+              ))}
+            </Box>
+          ) : null}
+        </>
+      ) : null}
 
       {query.trim() !== "" ? (
         <Box
