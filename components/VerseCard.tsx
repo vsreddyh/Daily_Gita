@@ -181,11 +181,14 @@ export function VerseActions({
   // for the on-screen verse, so a first paint never claims "unsaved".
   const [savedState, setSavedState] = useState<{ key: string; value: boolean } | null>(null);
   const shownSaved = savedState !== null && savedState.key === verseKey ? savedState.value : null;
-  // Intended end state per verse while ops are queued. Rapid taps
-  // compute intent from this instead of the still-stale badge, so
-  // save→unsave→save sequences converge on the last tap. Cleared when
-  // its op settles; failures fall back to the badge value.
-  const targetRef = useRef<Map<string, boolean>>(new Map());
+  // Intended end state per verse, each tagged with a monotonic op id so
+  // superseded taps are detected by identity, not by value (alternating
+  // taps can end on the same value an earlier op used). Rapid taps
+  // compute intent from the latest pending op instead of the still-stale
+  // badge, so save→unsave→save converges on the last tap. Unknown state
+  // (first read still in flight) ignores the tap.
+  const targetRef = useRef<Map<string, { seq: number; value: boolean }>>(new Map());
+  const seqRef = useRef<number>(0);
   // Verse on screen right now. A slow toggle resolving after a Prev/Next
   // must not set state for the new verse (the effect below reloads the
   // correct state for it).
@@ -279,15 +282,16 @@ export function VerseActions({
 
   const toggleSave = (): void => {
     const key = `${verse.chapter}.${verse.verse}`;
-    // Intent comes from the pending target when taps outrun renders,
+    // Intent comes from the latest pending op when taps outrun renders,
     // else the badge. Unknown state (first read still in flight) ignores
     // the tap rather than acting on a guessed value (button is disabled).
-    const current = targetRef.current.has(key)
-      ? targetRef.current.get(key)
-      : shownSaved;
+    const pending = targetRef.current.get(key);
+    const current = pending !== undefined ? pending.value : shownSaved;
     if (current === undefined || current === null) return;
     const next = !current;
-    targetRef.current.set(key, next);
+    const seq = seqRef.current + 1;
+    seqRef.current = seq;
+    targetRef.current.set(key, { seq, value: next });
     // Ordered through the shared cross-tab queue so a toggle and a
     // Saved-tab unsave can't interleave mid-flight.
     const run = async (): Promise<void> => {
@@ -298,22 +302,20 @@ export function VerseActions({
       const ok = next
         ? await addSaved(verse.chapter, verse.verse)
         : await removeSaved(verse.chapter, verse.verse);
-      // A newer tap supersedes this one and will set the final state;
-      // otherwise this op owns the outcome below.
-      const superseded = targetRef.current.get(key) !== next;
-      // Only the latest intent clears the tracker, so taps that outrun
-      // renders keep flip-flopping correctly. A failed op clears it too:
-      // the badge never moved, so the next tap recomputes from truth.
-      if (!superseded || !ok) {
-        targetRef.current.delete(key);
-      }
+      // Only the newest op for this verse owns the outcome — identity by
+      // sequence, not value, so alternating taps can't alias. Older ops
+      // are superseded (their writes already landed idempotently), and a
+      // failed op leaves a pending newer intent alone.
+      const latest = targetRef.current.get(key);
+      if (latest === undefined || latest.seq !== seq) return;
+      targetRef.current.delete(key);
       if (!ok) {
         Alert.alert("Bookmark", "Couldn't update the bookmark. Please try again.");
         return;
       }
       // A verse change since the tap means the effect above owns the
       // current verse's state.
-      if (!superseded && liveKeyRef.current === key) {
+      if (liveKeyRef.current === key) {
         toggleGenRef.current.set(key, (toggleGenRef.current.get(key) ?? 0) + 1);
         setSavedState({ key, value: next });
       }

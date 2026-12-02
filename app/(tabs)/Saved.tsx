@@ -101,12 +101,12 @@ export default function Saved(): React.JSX.Element {
           setError(BOOKMARK_ERROR);
         }
         const s = await reloadSaved();
-        if (ok || s !== null) {
-          // A successful delete proves the row is gone and a successful
-          // reload proves reads work — either clears a stale failure.
-          // Only a failed delete with an unverifiable list keeps it.
+        if (s !== null) {
+          // Only a successful reload clears a stale failure: a verified
+          // delete without a verified re-read must not claim an empty
+          // library, since cross-tab adds may have landed unseen.
           setLoadFailed(false);
-        } else {
+        } else if (!ok) {
           // Delete failed AND the re-read failed: the row is still in
           // the DB (the failed delete removed nothing), so un-hide it
           // instead of leaving the optimistic removal standing.

@@ -149,6 +149,14 @@ export default function History(): React.JSX.Element {
             setEntries([]);
           }
           await load();
+          if (ok) {
+            // A verified delete proves the library is empty, so a failed
+            // re-read must not surface as "couldn't load" (unlike Saved,
+            // history has no cross-tab writer that could have added rows
+            // in between — recordVisit only runs on user navigation).
+            // A later failed load re-sets the flag on its own.
+            setLoadFailed((prev: { history: boolean; journey: boolean }): { history: boolean; journey: boolean } => ({ ...prev, history: false }));
+          }
         },
       },
     ]);
