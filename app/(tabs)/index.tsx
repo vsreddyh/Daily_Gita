@@ -85,11 +85,18 @@ export default function Home(): React.JSX.Element {
       if (record) {
         await recordVisit(v.chapter, v.verse, source);
       }
+      // Progress write failures accumulate instead of overwriting each
+      // other, so a combined VOTD + journey failure still shows both.
+      const progressErrors: string[] = [];
       // Skip persisting when the stored last-read couldn't be read: a
-      // VOTD fallback must never overwrite a verse it never saw.
+      // VOTD fallback must never overwrite a verse it never saw. A
+      // failed write is surfaced like the streak/journey paths below.
       if (persistLast) {
-        await setSetting(LAST_VERSE_KEY, key);
-        await setSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
+        const wroteVerse = await trySetSetting(LAST_VERSE_KEY, key);
+        const wroteDate = await trySetSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
+        if (!wroteVerse || !wroteDate) {
+          progressErrors.push("Couldn't remember this verse. Reopen it to try again.");
+        }
       }
       // Opening the verse of the day keeps the streak alive. A null
       // result means the count couldn't be verified or written — say so
@@ -100,7 +107,7 @@ export default function Home(): React.JSX.Element {
         if (`${today.chapter}.${today.verse}` === key) {
           const recorded = await recordStreakDay(tryGetSetting, trySetSetting);
           if (recorded === null) {
-            setError("Couldn't record today's streak. Reopen this verse to try again.");
+            progressErrors.push("Couldn't record today's streak. Reopen this verse to try again.");
           }
         }
       }
@@ -112,12 +119,15 @@ export default function Home(): React.JSX.Element {
       if (source === "journey") {
         const advanced = await maybeAdvanceJourney(tryGetSetting, trySetSetting, v.chapter);
         if (advanced === null || advanced === undefined) {
-          setError("Couldn't advance your journey. Reopen this chapter to try again.");
+          progressErrors.push("Couldn't advance your journey. Reopen this chapter to try again.");
         }
+      }
+      if (progressErrors.length > 0) {
+        setError(progressErrors.join(" "));
       }
       return true;
     },
-    [getVerse, getVerseOfDay, recordVisit, setSetting, tryGetSetting, trySetSetting],
+    [getVerse, getVerseOfDay, recordVisit, tryGetSetting, trySetSetting],
   );
 
   useFocusEffect(
