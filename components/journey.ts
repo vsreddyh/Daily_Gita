@@ -114,11 +114,14 @@ export async function maybeAdvanceJourney(
   // An unreadable last-advance date means unknown, not "not today":
   // never advance on uncertainty (fresh journeys always write "").
   const lastAdvance = await getSetting("journey_last");
-  if (!lastAdvance.ok) return { journey: j, failed: false };
+  if (!lastAdvance.ok) return { journey: j, failed: true };
   if (chapter === j.done + 1 && lastAdvance.value !== isoDay(new Date())) {
     const done = j.done + 1;
-    const wroteDone = await setSetting("journey_done", String(done));
+    // Last first: if the count write fails afterwards, the stored date
+    // still blocks a second advance the same day (monotonicity holds;
+    // the day is lost instead of double-counted and a retry is safe).
     const wroteLast = await setSetting("journey_last", isoDay(new Date()));
+    const wroteDone = wroteLast && await setSetting("journey_done", String(done));
     // A failed write advances nothing — failed is set so callers surface
     // it instead of treating the day as counted.
     if (!wroteDone || !wroteLast) return { journey: j, failed: true };

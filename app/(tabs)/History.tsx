@@ -216,10 +216,13 @@ export default function History(): React.JSX.Element {
           unsavingRef.current.delete(key);
         }
         const s = await reloadSaved();
-        // The reload is the freshest saved read: it sets the saved flag
-        // either way, so a deliberate successful delete clears a stale
-        // failure and a failed read keeps the error state honest.
-        setLoadFailed((prev: { history: boolean; saved: boolean; journey: boolean }): { history: boolean; saved: boolean; journey: boolean } => ({ ...prev, saved: s === null }));
+        if (ok || s !== null) {
+          // A successful delete proves the row is gone and a successful
+          // reload proves reads work — either clears a stale saved
+          // failure so an empty library never shows a false error.
+          // Only a failed delete with an unverifiable list keeps it.
+          setLoadFailed((prev: { history: boolean; saved: boolean; journey: boolean }): { history: boolean; saved: boolean; journey: boolean } => ({ ...prev, saved: false }));
+        }
         if (s === null && !ok) {
           // Delete failed AND the re-read failed: the row is still in
           // the DB (the failed delete removed nothing), so un-hide it
