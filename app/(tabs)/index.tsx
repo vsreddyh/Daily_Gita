@@ -65,6 +65,71 @@ function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
   );
 }
 
+function WordMeanings({ entries }: { entries: [string, string][] }): React.JSX.Element {
+  const [expanded, setExpanded] = useState<boolean>(false);
+  return (
+    <Box
+      className="mt-4 border-t pt-1"
+      style={{ borderColor: "rgba(183, 186, 0, 0.18)" }}
+    >
+      <Pressable
+        className="flex-row items-center justify-between py-2.5"
+        onPress={(): void => setExpanded((prev: boolean): boolean => !prev)}
+        accessibilityRole="button"
+        accessibilityLabel={`Word meanings, ${expanded ? "expanded" : "collapsed"}`}
+        accessibilityHint={
+          expanded
+            ? "Collapses the word-meanings list"
+            : "Expands the word-meanings list"
+        }
+        accessibilityState={{ expanded }}
+      >
+        <Text
+          className="uppercase"
+          style={{
+            color: palette.gold,
+            fontSize: 11,
+            letterSpacing: 2.5,
+          }}
+        >
+          Word meanings · {entries.length}
+        </Text>
+        <Ionicons
+          name={expanded ? "chevron-up" : "chevron-down"}
+          size={18}
+          color={palette.gold}
+        />
+      </Pressable>
+      {expanded ? (
+        <Box className="pb-1 pt-1">
+          {entries.map(([word, meaning]: [string, string]) => (
+            <Box key={word} className="py-[6px]">
+              <Text
+                style={{
+                  color: palette.inkDim,
+                  fontSize: 15,
+                  lineHeight: 24,
+                }}
+              >
+                <Text
+                  style={{
+                    color: palette.ink,
+                    fontWeight: "600",
+                  }}
+                >
+                  {word}
+                </Text>
+                {" — "}
+                {meaning}
+              </Text>
+            </Box>
+          ))}
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export default function Home(): React.JSX.Element {
   const params = useLocalSearchParams<{
     chapter?: string;
@@ -88,11 +153,10 @@ export default function Home(): React.JSX.Element {
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
   const todayKeyRef = useRef<string | null>(null);
-  const [dictExpanded, setDictExpanded] = useState<boolean>(false);
-  // Word-meanings come from the bundled DB (offline, English-only):
-  // collapse by default and reset on verse/language change so a shared
-  // PNG captures exactly what is on screen.
-  const dictEntries = useMemo((): Array<[string, string]> => {
+  // Word-meanings come from the bundled DB (offline, English-only).
+  // Collapsed by default; the keyed child below resets on verse change so
+  // a shared PNG captures exactly what is on screen.
+  const dictEntries = useMemo((): [string, string][] => {
     if (!verse) return [];
     return Object.entries(verse.engDict ?? {}).filter(
       ([word, meaning]: [string, string]): boolean =>
@@ -100,10 +164,6 @@ export default function Home(): React.JSX.Element {
     );
   }, [verse]);
   const showDict = language === "en" && dictEntries.length > 0;
-
-  useEffect((): void => {
-    setDictExpanded(false);
-  }, [verse?.chapter, verse?.verse, language]);
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
   useEffect((): void => {
@@ -425,65 +485,10 @@ export default function Home(): React.JSX.Element {
               {definitionFor(verse, language)}
             </Text>
             {showDict ? (
-              <Box
-                className="mt-4 border-t pt-1"
-                style={{ borderColor: "rgba(183, 186, 0, 0.18)" }}
-              >
-                <Pressable
-                  className="flex-row items-center justify-between py-2.5"
-                  onPress={(): void => setDictExpanded((prev: boolean): boolean => !prev)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Word meanings, ${dictExpanded ? "expanded" : "collapsed"}`}
-                  accessibilityHint={
-                    dictExpanded
-                      ? "Collapses the word-meanings list"
-                      : "Expands the word-meanings list"
-                  }
-                  accessibilityState={{ expanded: dictExpanded }}
-                >
-                  <Text
-                    className="uppercase"
-                    style={{
-                      color: palette.gold,
-                      fontSize: 11,
-                      letterSpacing: 2.5,
-                    }}
-                  >
-                    Word meanings · {dictEntries.length}
-                  </Text>
-                  <Ionicons
-                    name={dictExpanded ? "chevron-up" : "chevron-down"}
-                    size={18}
-                    color={palette.gold}
-                  />
-                </Pressable>
-                {dictExpanded ? (
-                  <Box className="pb-1 pt-1">
-                    {dictEntries.map(([word, meaning]: [string, string]) => (
-                      <Box key={word} className="py-[6px]">
-                        <Text
-                          style={{
-                            color: palette.inkDim,
-                            fontSize: 15,
-                            lineHeight: 24,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              color: palette.ink,
-                              fontWeight: "600",
-                            }}
-                          >
-                            {word}
-                          </Text>
-                          {" — "}
-                          {meaning}
-                        </Text>
-                      </Box>
-                    ))}
-                  </Box>
-                ) : null}
-              </Box>
+              <WordMeanings
+                key={`${verse.chapter}.${verse.verse}.${language}`}
+                entries={dictEntries}
+              />
             ) : null}
           </Card>
           </ViewShot>
