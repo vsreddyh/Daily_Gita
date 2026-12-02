@@ -53,18 +53,23 @@ export default function History(): React.JSX.Element {
   const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<boolean>(false);
+  // A failed read with nothing kept to show: the empty branch renders an
+  // error instead of a false "No verses yet".
+  const [loadFailed, setLoadFailed] = useState<boolean>(false);
   // In-flight unsaves by verse key: same-row double-taps collapse into
   // one, while taps on different rows proceed independently.
   const unsavingRef = useRef<Set<string>>(new Set());
   // Serializes unsave operations so concurrent reloads can't interleave
   // and resurrect a deleted row in the UI (last-writer-wins on stale
-  // reads). .then(run, run) keeps the chain alive past failures.
-  const unsaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  // reads). .then(run, run) keeps the chain alive past failures. Runs
+  // resolve to the latest reload result; only ordering matters.
+  const unsaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
   /** Reloads the saved list, hiding rows with deletes still in flight so
    * an intermediate reload can't resurrect an optimistically removed
-   * row. Null reads keep the old list. */
-  const reloadSaved = useCallback(async (): Promise<void> => {
+   * row. Null reads keep the old list. Returns what was read so callers
+   * can track failures without wiping kept state. */
+  const reloadSaved = useCallback(async (): Promise<SavedEntry[] | null> => {
     const s = await getSaved();
     if (s !== null) {
       const pending = unsavingRef.current;
@@ -72,11 +77,13 @@ export default function History(): React.JSX.Element {
         s.filter((e: SavedEntry): boolean => !pending.has(`${e.chapter}.${e.verse}`)),
       );
     }
+    return s;
   }, [getSaved]);
 
   const load = useCallback(async (): Promise<void> => {
     // Null reads (DB errors) keep the old lists instead of wiping the
-    // screen to an empty history / "No verses yet".
+    // screen; loadFailed drives an error banner when there is nothing
+    // to show instead of a false "No verses yet".
     const [h, j] = await Promise.all([getHistory(), getJourney(getSetting)]);
     if (h !== null) {
       setEntries(h);
@@ -91,7 +98,10 @@ export default function History(): React.JSX.Element {
     // resurrect a row whose delete is still in flight; awaiting it means
     // the empty-state gate below never flashes on stale empties.
     unsaveQueueRef.current = unsaveQueueRef.current.then(reloadSaved, reloadSaved);
-    await unsaveQueueRef.current;
+    const s = await unsaveQueueRef.current;
+    // A failed read with nothing kept to show is a load failure, not an
+    // empty library — the empty branch renders an error instead.
+    setLoadFailed(h === null || s === null);
     setLoaded(true);
   }, [getHistory, getSetting, reloadSaved]);
 
@@ -137,7 +147,10 @@ export default function History(): React.JSX.Element {
         text: "Clear",
         style: "destructive",
         onPress: async (): Promise<void> => {
-          await clearHistory();
+          const ok = await clearHistory();
+          if (!ok) {
+            setError("Couldn't clear history. Please try again.");
+          }
           await load();
         },
       },
@@ -265,29 +278,55 @@ export default function History(): React.JSX.Element {
           <Spinner size="large" color={palette.gold} />
         </Box>
       ) : entries.length === 0 && saved.length === 0 && (journey === null || journey.finished) ? (
-        <VStack className="flex-1 items-center justify-center p-10">
-          <Ionicons
-            name="time-outline"
-            size={56}
-            color="rgba(183, 186, 0, 0.4)"
-          />
-          <Text
-            className="mt-4"
-            style={{
-              fontFamily: fonts.display,
-              color: palette.ink,
-              fontSize: 24,
-            }}
-          >
-            No verses yet
-          </Text>
-          <Text
-            className="mt-2 text-center"
-            style={{ color: palette.inkDim, fontSize: 15, lineHeight: 23 }}
-          >
-            Verses you read will appear here, grouped by day.
-          </Text>
-        </VStack>
+        loadFailed ? (
+          <VStack className="flex-1 items-center justify-center p-10">
+            <Ionicons
+              name="alert-circle-outline"
+              size={56}
+              color="rgba(228, 105, 94, 0.6)"
+            />
+            <Text
+              className="mt-4"
+              style={{
+                fontFamily: fonts.display,
+                color: palette.ink,
+                fontSize: 24,
+              }}
+            >
+              Couldn&apos;t load your history
+            </Text>
+            <Text
+              className="mt-2 text-center"
+              style={{ color: palette.inkDim, fontSize: 15, lineHeight: 23 }}
+            >
+              Switch tabs and come back to retry — your verses are still saved on this device.
+            </Text>
+          </VStack>
+        ) : (
+          <VStack className="flex-1 items-center justify-center p-10">
+            <Ionicons
+              name="time-outline"
+              size={56}
+              color="rgba(183, 186, 0, 0.4)"
+            />
+            <Text
+              className="mt-4"
+              style={{
+                fontFamily: fonts.display,
+                color: palette.ink,
+                fontSize: 24,
+              }}
+            >
+              No verses yet
+            </Text>
+            <Text
+              className="mt-2 text-center"
+              style={{ color: palette.inkDim, fontSize: 15, lineHeight: 23 }}
+            >
+              Verses you read will appear here, grouped by day.
+            </Text>
+          </VStack>
+        )
       ) : (
         <ScrollView
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}

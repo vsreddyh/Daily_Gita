@@ -86,15 +86,24 @@ export default function Settings(): React.JSX.Element {
   const [streak, setStreak] = useState<number>(0);
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Progress section renders section headers immediately, but the
+  // destructive Start/Start-over buttons stay disabled until the first
+  // load settles — tapping Start before that would overwrite real
+  // progress that hasn't loaded yet.
+  const [progressLoaded, setProgressLoaded] = useState<boolean>(false);
 
   const loadProgress = useCallback(async (): Promise<void> => {
-    setStreak(await readStreak(getSetting));
+    const s = await readStreak(getSetting);
+    if (s !== null) {
+      setStreak(s);
+    }
     const j = await getJourney(getSetting);
     // A started journey is never deleted, so a null over a previous
     // journey must be a failed settings read — keep the old state.
     setJourney((prev: JourneyState | null): JourneyState | null =>
       j === null && prev !== null ? prev : j,
     );
+    setProgressLoaded(true);
   }, [getSetting]);
 
   useFocusEffect(
@@ -593,6 +602,8 @@ export default function Settings(): React.JSX.Element {
               onPress={(): void => beginJourney(true)}
               accessibilityRole="button"
               accessibilityLabel="Start 18-day journey"
+              disabled={!progressLoaded}
+              style={{ opacity: progressLoaded ? 1 : 0.4 }}
             >
               <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
                 Start
@@ -629,6 +640,8 @@ export default function Settings(): React.JSX.Element {
                 onPress={(): void => beginJourney(false)}
                 accessibilityRole="button"
                 accessibilityLabel="Start the journey over"
+                disabled={!progressLoaded}
+                style={{ opacity: progressLoaded ? 1 : 0.4 }}
               >
                 <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
                   Start over

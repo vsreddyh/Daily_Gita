@@ -49,7 +49,11 @@ export async function getJourney(
   const startRaw = await getSetting("journey_start");
   const start = parseISO(startRaw);
   if (!start) return null;
-  const done = Number(await getSetting("journey_done")) || 0;
+  const doneRaw = await getSetting("journey_done");
+  // A start date with an unreadable count is a partial read, not a fresh
+  // Day 1 — never fabricate progress from it; callers keep old state.
+  if (doneRaw === null) return null;
+  const done = Number(doneRaw) || 0;
   const day = Math.min(JOURNEY_DAYS, Math.max(1, daysBetween(start, new Date()) + 1));
   if (done >= JOURNEY_DAYS) {
     return { day: JOURNEY_DAYS, chapter: JOURNEY_DAYS, done, total: JOURNEY_DAYS, finished: true };

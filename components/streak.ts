@@ -35,15 +35,24 @@ export async function recordStreakDay(
 
 /** Current streak, or 0 when it has lapsed (last open was before
  * yesterday). A streak opened yesterday is still alive — opening today's
- * verse continues it. */
+ * verse continues it. Returns null when the stored count is unreadable
+ * (callers must keep the old display, not zero it). */
 export async function readStreak(
   getSetting: (key: string) => Promise<string | null>
-): Promise<number> {
+): Promise<number | null> {
   const now = new Date();
   const last = await getSetting("streak_last");
-  if (last === isoDay(now)) return Number(await getSetting("streak_count")) || 0;
+  const countRaw = await getSetting("streak_count");
+  if (last === null) {
+    // Fresh installs have neither key; a stored count with no date is a
+    // partial read, not a zero streak.
+    return countRaw === null ? 0 : null;
+  }
+  if (countRaw === null) return null;
+  const count = Number(countRaw) || 0;
+  if (last === isoDay(now)) return count;
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (last === isoDay(yesterday)) return Number(await getSetting("streak_count")) || 0;
+  if (last === isoDay(yesterday)) return count;
   return 0;
 }

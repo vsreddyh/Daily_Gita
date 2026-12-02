@@ -197,7 +197,7 @@ export function useDB(): {
     getChapterOpener: (chapter: number) => Promise<Verse | null>;
     recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
     getHistory: () => Promise<HistoryEntry[] | null>;
-    clearHistory: () => Promise<void>;
+    clearHistory: () => Promise<boolean>;
     isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
     toggleSaved: (chapter: number, verse: number) => Promise<boolean | null>;
     removeSaved: (chapter: number, verse: number) => Promise<boolean>;
@@ -471,19 +471,21 @@ export function useDB(): {
     }
   };
 
-  const clearHistory = async (): Promise<void> => {
+  const clearHistory = async (): Promise<boolean> => {
     try {
       await ensureHistorySchema();
       await db.runAsync("DELETE FROM history;");
       // Forget the last-read verse too, or the next cold start would
-      // reopen (and re-record) the verse just cleared.
+      // reopen the verse just cleared instead of the verse of the day.
       await ensureSettingsTable();
       await db.runAsync(
         "DELETE FROM settings WHERE key IN (?, ?);",
         [LAST_VERSE_KEY, LAST_VERSE_DATE_KEY],
       );
+      return true;
     } catch (error) {
       console.error("Error clearing history:", error);
+      return false;
     }
   };
 
