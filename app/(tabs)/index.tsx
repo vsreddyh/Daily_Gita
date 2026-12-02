@@ -3,7 +3,6 @@ import { Alert, ScrollView, Share } from "react-native";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
-import { Heading } from "../../components/gluestack/heading";
 import { Pressable } from "../../components/gluestack/pressable";
 import { Spinner } from "../../components/gluestack/spinner";
 import { Card } from "../../components/gluestack/card";
@@ -27,13 +26,6 @@ import { useLanguage } from "../../components/LanguageContext";
 import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 
-
-/** First sentence of the English definition, as the headline takeaway. */
-function takeawayFor(verse: Verse): string {
-  const def = definitionFor(verse, "en").replace(/\s+/g, " ").trim();
-  const first = def.split(/(?<=[.!?])\s/)[0] ?? def;
-  return first.length > 90 ? `${first.slice(0, 87).trimEnd()}…` : first;
-}
 
 function todayLine(): string {
   return new Date().toLocaleDateString("en-GB", {
@@ -408,21 +400,9 @@ export default function Home(): React.JSX.Element {
           <Eyebrow>
             {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
           </Eyebrow>
-          <Heading
-            className="mb-[18px] mt-2"
-            style={{
-              fontFamily: fonts.display,
-              color: palette.ink,
-              fontSize: 30,
-              lineHeight: 42,
-              fontWeight: "400",
-            }}
-          >
-            {takeawayFor(verse)}
-          </Heading>
           {isToday ? (
             <Text
-              className="mb-3 uppercase"
+              className="mb-3 mt-2 uppercase"
               style={{ color: palette.gold, fontSize: 11, letterSpacing: 3 }}
             >
               Verse of the day
@@ -430,7 +410,7 @@ export default function Home(): React.JSX.Element {
           ) : null}
 
           <Card
-            className="mb-4 gap-0 rounded-[20px] border p-[22px] shadow-none"
+            className="mb-4 mt-[18px] gap-0 rounded-[20px] border p-[22px] shadow-none"
             style={{
               backgroundColor: palette.card,
               borderColor: "rgba(183, 186, 0, 0.18)",
