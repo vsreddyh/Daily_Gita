@@ -31,7 +31,7 @@ export default function TabsLayout(): React.JSX.Element {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Today",
+          title: "Home",
           tabBarIcon: ({ color, size }: { color: unknown; size: unknown }) => (
             <TabIcon name="sunny-outline" color={color} size={size} />
           ),

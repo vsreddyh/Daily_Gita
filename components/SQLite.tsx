@@ -2,6 +2,12 @@ import { useSQLiteContext } from "expo-sqlite";
 
 export type Language = "en" | "hi" | "te";
 
+/** Last-read verse ("chapter.verse") and the date it was read
+ * (Date#toDateString). Home reopens it on cold start only when the date
+ * is today; clearing history clears both. */
+export const LAST_VERSE_KEY = "last_verse";
+export const LAST_VERSE_DATE_KEY = "last_verse_date";
+
 export interface Verse {
   chapter: number;
   verse: number;
@@ -107,7 +113,7 @@ export interface HistoryEntry {
   time: string;
   chapter: number;
   verse: number;
-  /** Where the visit came from: today|browse|jump|search|link|notification|widget. */
+  /** Where the visit came from: today|browse|jump|search|link|notification|widget|history|journey. */
   source: string | null;
 }
 
@@ -447,7 +453,15 @@ export function useDB(): {
 
   const clearHistory = async (): Promise<void> => {
     try {
+      await ensureHistorySchema();
       await db.runAsync("DELETE FROM history;");
+      // Forget the last-read verse too, or the next cold start would
+      // reopen (and re-record) the verse just cleared.
+      await ensureSettingsTable();
+      await db.runAsync(
+        "DELETE FROM settings WHERE key IN (?, ?);",
+        [LAST_VERSE_KEY, LAST_VERSE_DATE_KEY],
+      );
     } catch (error) {
       console.error("Error clearing history:", error);
     }
