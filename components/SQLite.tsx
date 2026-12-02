@@ -2,6 +2,16 @@ import { useSQLiteContext } from "expo-sqlite";
 
 export type Language = "en" | "hi" | "te";
 
+/** Result of a settings read that distinguishes "missing key"
+ * ({ ok: true, value: null }) from a database failure ({ ok: false }).
+ * The plain getSetting collapses both to null, which is fine for
+ * best-effort prefs but wrong for progress state (streaks, journeys,
+ * last-read) where a failed read must never overwrite real data. */
+export interface SettingResult {
+  ok: boolean;
+  value: string | null;
+}
+
 /** Last-read verse ("chapter.verse") and the date it was read
  * (Date#toDateString). Home reopens it on cold start only when the date
  * is today; clearing history clears both. */
@@ -204,6 +214,7 @@ export function useDB(): {
     getSaved: () => Promise<SavedEntry[] | null>;
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<void>;
+    tryGetSetting: (key: string) => Promise<SettingResult>;
   } {
   const db = useSQLiteContext();
 
@@ -595,6 +606,22 @@ export function useDB(): {
     }
   };
 
+  /** Settings read that distinguishes a missing key from a database
+   * failure. Use it anywhere a null would overwrite real progress. */
+  const tryGetSetting = async (key: string): Promise<SettingResult> => {
+    try {
+      await ensureSettingsTable();
+      const row = await db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM settings WHERE key = ?;",
+        [key],
+      );
+      return { ok: true, value: row?.value ?? null };
+    } catch (error) {
+      console.error("Error reading setting:", error);
+      return { ok: false, value: null };
+    }
+  };
+
   return {
     getVerse,
     searchVerses,
@@ -611,5 +638,6 @@ export function useDB(): {
     getSaved,
     getSetting,
     setSetting,
+    tryGetSetting,
   };
 }

@@ -47,7 +47,7 @@ const BOOKMARK_ERROR = "Couldn't remove the bookmark. Please try again.";
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory, getSetting, getChapterOpener, getSaved, removeSaved } = useDB();
+  const { getHistory, clearHistory, getChapterOpener, getSaved, removeSaved, tryGetSetting } = useDB();
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [saved, setSaved] = useState<SavedEntry[]>([]);
@@ -84,7 +84,7 @@ export default function History(): React.JSX.Element {
     // Null reads (DB errors) keep the old lists instead of wiping the
     // screen; loadFailed drives an error banner when there is nothing
     // to show instead of a false "No verses yet".
-    const [h, j] = await Promise.all([getHistory(), getJourney(getSetting)]);
+    const [h, j] = await Promise.all([getHistory(), getJourney(tryGetSetting)]);
     if (h !== null) {
       setEntries(h);
     }
@@ -109,7 +109,7 @@ export default function History(): React.JSX.Element {
     // empty library — the empty branch renders an error instead.
     setLoadFailed(h === null || s === null || journeyFailed);
     setLoaded(true);
-  }, [getHistory, getSetting, reloadSaved]);
+  }, [getHistory, tryGetSetting, reloadSaved]);
 
   useFocusEffect(
     useCallback((): void => {

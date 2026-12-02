@@ -81,7 +81,7 @@ function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
 export default function Settings(): React.JSX.Element {
   const router = useRouter();
   const { language, setLanguage } = useLanguage();
-  const { getSetting, setSetting, getVerseForDate, getChapterOpener } = useDB();
+  const { getSetting, setSetting, getVerseForDate, getChapterOpener, tryGetSetting } = useDB();
 
   const [streak, setStreak] = useState<number>(0);
   const [journey, setJourney] = useState<JourneyState | null>(null);
@@ -93,18 +93,18 @@ export default function Settings(): React.JSX.Element {
   const [progressLoaded, setProgressLoaded] = useState<boolean>(false);
 
   const loadProgress = useCallback(async (): Promise<void> => {
-    const s = await readStreak(getSetting);
+    const s = await readStreak(tryGetSetting);
     if (s !== null) {
       setStreak(s);
     }
-    const j = await getJourney(getSetting);
+    const j = await getJourney(tryGetSetting);
     if (j !== undefined) {
       setJourney((prev: JourneyState | null): JourneyState | null =>
         j === null && prev !== null ? prev : j,
       );
     }
     setProgressLoaded(true);
-  }, [getSetting]);
+  }, [tryGetSetting]);
 
   useFocusEffect(
     useCallback((): void => {

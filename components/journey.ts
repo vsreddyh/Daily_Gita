@@ -11,6 +11,8 @@
  * but clearing history never touches journey progress.
  */
 
+import type { SettingResult } from "./SQLite";
+
 export const JOURNEY_DAYS = 18;
 
 function isoDay(d: Date): string {
@@ -51,20 +53,22 @@ export interface JourneyState {
  * Callers must keep old state on undefined, never overwrite with it.
  */
 export async function getJourney(
-  getSetting: (key: string) => Promise<string | null>,
+  getSetting: (key: string) => Promise<SettingResult>,
 ): Promise<JourneyState | null | undefined> {
-  const startRaw = await getSetting("journey_start");
-  const start = parseISO(startRaw);
+  const startRes = await getSetting("journey_start");
+  if (!startRes.ok) return undefined;
+  const start = parseISO(startRes.value);
   if (!start) {
-    if (startRaw !== null) return undefined; // corrupt start value
-    const doneRaw = await getSetting("journey_done");
-    const lastRaw = await getSetting("journey_last");
-    if (doneRaw !== null || (lastRaw !== null && lastRaw !== "")) return undefined;
+    if (startRes.value !== null) return undefined; // corrupt start value
+    const doneRes = await getSetting("journey_done");
+    const lastRes = await getSetting("journey_last");
+    if (!doneRes.ok || !lastRes.ok) return undefined;
+    if (doneRes.value !== null || (lastRes.value !== null && lastRes.value !== "")) return undefined;
     return null;
   }
-  const doneRaw = await getSetting("journey_done");
-  if (doneRaw === null) return undefined;
-  const done = Number(doneRaw) || 0;
+  const doneRes = await getSetting("journey_done");
+  if (!doneRes.ok || doneRes.value === null) return undefined;
+  const done = Number(doneRes.value) || 0;
   const day = Math.min(JOURNEY_DAYS, Math.max(1, daysBetween(start, new Date()) + 1));
   if (done >= JOURNEY_DAYS) {
     return { day: JOURNEY_DAYS, chapter: JOURNEY_DAYS, done, total: JOURNEY_DAYS, finished: true };
@@ -91,14 +95,17 @@ export async function startJourney(
  * day's single chapter. Idempotent and monotonic.
  */
 export async function maybeAdvanceJourney(
-  getSetting: (key: string) => Promise<string | null>,
+  getSetting: (key: string) => Promise<SettingResult>,
   setSetting: (key: string, value: string) => Promise<void>,
   chapter: number,
 ): Promise<JourneyState | null | undefined> {
   const j = await getJourney(getSetting);
   if (!j || j.finished) return j;
+  // An unreadable last-advance date means unknown, not "not today":
+  // never advance on uncertainty (fresh journeys always write "").
   const lastAdvance = await getSetting("journey_last");
-  if (chapter === j.done + 1 && lastAdvance !== isoDay(new Date())) {
+  if (!lastAdvance.ok) return j;
+  if (chapter === j.done + 1 && lastAdvance.value !== isoDay(new Date())) {
     const done = j.done + 1;
     await setSetting("journey_done", String(done));
     await setSetting("journey_last", isoDay(new Date()));
