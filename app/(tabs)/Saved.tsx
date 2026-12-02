@@ -10,6 +10,7 @@ import { Spinner } from "../../components/gluestack/spinner";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDB, type SavedEntry } from "../../components/SQLite";
+import { enqueueBookmarkTask } from "../../components/bookmarks";
 import { Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 
@@ -28,26 +29,19 @@ export default function Saved(): React.JSX.Element {
   // In-flight unsaves by verse key: same-row double-taps collapse into
   // one, while taps on different rows proceed independently.
   const unsavingRef = useRef<Set<string>>(new Set());
-  // Serializes unsave operations so concurrent reloads can't interleave
-  // and resurrect a deleted row in the UI (last-writer-wins on stale
-  // reads). .then(run, run) keeps the chain alive past failures. Runs
-  // resolve to the latest reload result; only order matters.
-  const unsaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   // Guards overlapping loads (rapid tab switches): only the latest load
   // may set state.
   const loadGenRef = useRef<number>(0);
 
-  /** Reloads the saved list, hiding rows with deletes still in flight so
-   * an intermediate reload can't resurrect an optimistically removed
-   * row. Null reads keep the old list. Returns what was read so callers
-   * can track failures without wiping kept state. */
+  /** Reloads the saved list. All bookmark writes across tabs go through
+   * the same shared queue, so by the time this runs every queued delete
+   * or add has committed — no pending-write filter needed. Null reads
+   * keep the old list. Returns what was read so callers can track
+   * failures without wiping kept state. */
   const reloadSaved = useCallback(async (): Promise<SavedEntry[] | null> => {
     const s = await getSaved();
     if (s !== null) {
-      const pending = unsavingRef.current;
-      setSaved(
-        s.filter((e: SavedEntry): boolean => !pending.has(`${e.chapter}.${e.verse}`)),
-      );
+      setSaved(s);
     }
     return s;
   }, [getSaved]);
@@ -55,11 +49,11 @@ export default function Saved(): React.JSX.Element {
   const load = useCallback(async (): Promise<void> => {
     const gen = ++loadGenRef.current;
     const alive = (): boolean => loadGenRef.current === gen;
-    // Saved reads go through the unsave queue so a focus reload can't
-    // resurrect a row whose delete is still in flight; awaiting it means
-    // the empty-state gate below never flashes on stale empties.
-    unsaveQueueRef.current = unsaveQueueRef.current.then(reloadSaved, reloadSaved);
-    const s = await unsaveQueueRef.current;
+    // Saved reads go through the shared cross-tab queue so a focus
+    // reload can't land on an uncommitted Home save or delete;
+    // awaiting it means the empty-state gate below never flashes on
+    // stale empties.
+    const s = await enqueueBookmarkTask(reloadSaved);
     if (!alive()) return;
     // A failed read with nothing kept to show is a load failure, not an
     // empty library — the empty branch renders an error instead.
@@ -105,9 +99,6 @@ export default function Saved(): React.JSX.Element {
         const ok = await removeSaved(entry.chapter, entry.verse);
         if (!ok) {
           setError(BOOKMARK_ERROR);
-          // Let the reload see this row again so a failed delete
-          // restores it on screen instead of staying hidden.
-          unsavingRef.current.delete(key);
         }
         const s = await reloadSaved();
         if (ok || s !== null) {
@@ -129,7 +120,9 @@ export default function Saved(): React.JSX.Element {
         unsavingRef.current.delete(key);
       }
     };
-    unsaveQueueRef.current = unsaveQueueRef.current.then(run, run);
+    // Ordered through the shared cross-tab queue so a Home save and a
+    // Saved unsave can't interleave mid-flight.
+    void enqueueBookmarkTask(run);
   };
 
   const savedDate = (savedAt: number): string => {

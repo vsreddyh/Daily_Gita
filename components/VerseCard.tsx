@@ -7,6 +7,7 @@ import { Pressable } from "./gluestack/pressable";
 import { Card } from "./gluestack/card";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { enqueueBookmarkTask } from "./bookmarks";
 import * as Sharing from "expo-sharing";
 import type { ViewShotRef } from "react-native-view-shot";
 import { definitionFor, shlokaFor, useDB, type Verse } from "./SQLite";
@@ -180,11 +181,6 @@ export function VerseActions({
   // for the on-screen verse, so a first paint never claims "unsaved".
   const [savedState, setSavedState] = useState<{ key: string; value: boolean } | null>(null);
   const shownSaved = savedState !== null && savedState.key === verseKey ? savedState.value : null;
-  // Queued writes by verse key: taps run in order (two taps = add then
-  // remove = net no-op), while taps on different verses proceed
-  // independently. Chained with (run, run) so one failure can't stall
-  // later taps; entries are pruned on completion.
-  const toggleQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   // Intended end state per verse while ops are queued. Rapid taps
   // compute intent from this instead of the still-stale badge, so
   // save→unsave→save sequences converge on the last tap. Cleared when
@@ -219,7 +215,11 @@ export function VerseActions({
     const key = `${verse.chapter}.${verse.verse}`;
     liveKeyRef.current = key;
     const cancelled = { current: false };
-    void refreshSaved(verse.chapter, verse.verse, cancelled);
+    // Routed through the shared queue so this read never lands on an
+    // uncommitted write from another tab.
+    void enqueueBookmarkTask(async (): Promise<void> => {
+      await refreshSaved(verse.chapter, verse.verse, cancelled);
+    });
     return (): void => {
       cancelled.current = true;
     };
@@ -230,9 +230,12 @@ export function VerseActions({
       // Tabs stay mounted: returning from the Saved tab after an unsave
       // would otherwise leave a stale "Saved" badge, and the next tap
       // would re-save instead of staying removed. Re-read the live verse
-      // with the same guards as above.
+      // with the same guards as above, queued behind any in-flight
+      // cross-tab write so it can't observe a half-committed state.
       const cancelled = { current: false };
-      void refreshSaved(verse.chapter, verse.verse, cancelled);
+      void enqueueBookmarkTask(async (): Promise<void> => {
+        await refreshSaved(verse.chapter, verse.verse, cancelled);
+      });
       return (): void => {
         cancelled.current = true;
       };
@@ -285,7 +288,8 @@ export function VerseActions({
     if (current === undefined || current === null) return;
     const next = !current;
     targetRef.current.set(key, next);
-    const prev = toggleQueueRef.current.get(key) ?? Promise.resolve();
+    // Ordered through the shared cross-tab queue so a toggle and a
+    // Saved-tab unsave can't interleave mid-flight.
     const run = async (): Promise<void> => {
       // Single-direction writes: an add can never delete and a remove
       // can never resurrect, so cross-tab races converge instead of
@@ -314,13 +318,7 @@ export function VerseActions({
         setSavedState({ key, value: next });
       }
     };
-    const task = prev.then(run, run);
-    toggleQueueRef.current.set(key, task);
-    void task.then((): void => {
-      if (toggleQueueRef.current.get(key) === task) {
-        toggleQueueRef.current.delete(key);
-      }
-    });
+    void enqueueBookmarkTask(run);
   };
 
   return (
