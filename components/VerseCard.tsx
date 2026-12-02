@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Share } from "react-native";
+import { Alert, Share } from "react-native";
 import { Box } from "./gluestack/box";
 import { HStack } from "./gluestack/hstack";
 import { Text } from "./gluestack/text";
@@ -174,9 +174,11 @@ export function VerseActions({
   // in the same frame would both see false. The ref guards synchronously.
   const sharingRef = useRef<boolean>(false);
   const [saved, setSaved] = useState<boolean>(false);
-  // In-flight toggles by verse key: same-verse double-taps collapse into
-  // one, while taps on different verses proceed independently.
-  const savingRef = useRef<Set<string>>(new Set());
+  // Queued toggles by verse key: rapid taps on the same verse run in
+  // order (two taps = toggle twice = net no-op), while taps on different
+  // verses proceed independently. Chained with (run, run) so one failure
+  // can't stall later taps; entries are pruned on completion.
+  const toggleQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   // Verse on screen right now. A slow toggle resolving after a Prev/Next
   // must not set state for the new verse (the effect below reloads the
   // correct state for it).
@@ -245,21 +247,27 @@ export function VerseActions({
 
   const toggleSave = (): void => {
     const key = `${verse.chapter}.${verse.verse}`;
-    if (savingRef.current.has(key)) return;
-    savingRef.current.add(key);
-    void (async (): Promise<void> => {
-      try {
-        const next = await toggleSaved(verse.chapter, verse.verse);
-        // Null (DB error) keeps the old state; a verse change since the
-        // tap means the effect above owns the current verse's state.
-        if (next !== null && liveKeyRef.current === key) {
-          toggleGenRef.current.set(key, (toggleGenRef.current.get(key) ?? 0) + 1);
-          setSaved(next);
-        }
-      } finally {
-        savingRef.current.delete(key);
+    const prev = toggleQueueRef.current.get(key) ?? Promise.resolve();
+    const run = async (): Promise<void> => {
+      const next = await toggleSaved(verse.chapter, verse.verse);
+      if (next === null) {
+        Alert.alert("Bookmark", "Couldn't update the bookmark. Please try again.");
+        return;
       }
-    })();
+      // A verse change since the tap means the effect above owns the
+      // current verse's state.
+      if (liveKeyRef.current === key) {
+        toggleGenRef.current.set(key, (toggleGenRef.current.get(key) ?? 0) + 1);
+        setSaved(next);
+      }
+    };
+    const task = prev.then(run, run);
+    toggleQueueRef.current.set(key, task);
+    void task.then((): void => {
+      if (toggleQueueRef.current.get(key) === task) {
+        toggleQueueRef.current.delete(key);
+      }
+    });
   };
 
   return (

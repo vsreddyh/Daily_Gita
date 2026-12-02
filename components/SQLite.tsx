@@ -200,7 +200,7 @@ export function useDB(): {
     clearHistory: () => Promise<void>;
     isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
     toggleSaved: (chapter: number, verse: number) => Promise<boolean | null>;
-    removeSaved: (chapter: number, verse: number) => Promise<void>;
+    removeSaved: (chapter: number, verse: number) => Promise<boolean>;
     getSaved: () => Promise<SavedEntry[] | null>;
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<void>;
@@ -530,16 +530,19 @@ export function useDB(): {
   };
 
   /** Removes a bookmark if present; never inserts. Using toggle for
-   * removal could resurrect a row deleted elsewhere. */
-  const removeSaved = async (chapter: number, verse: number): Promise<void> => {
+   * removal could resurrect a row deleted elsewhere. Returns false on
+   * DB error (the row may still exist — callers must surface it). */
+  const removeSaved = async (chapter: number, verse: number): Promise<boolean> => {
     try {
       await ensureSavedTable();
       await db.runAsync(
         "DELETE FROM saved WHERE chapter = ? AND verse = ?;",
         [String(chapter), String(verse)],
       );
+      return true;
     } catch (error) {
       console.error("Error removing bookmark:", error);
+      return false;
     }
   };
 

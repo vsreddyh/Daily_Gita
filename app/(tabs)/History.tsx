@@ -57,18 +57,31 @@ export default function History(): React.JSX.Element {
   // reads). .then(run, run) keeps the chain alive past failures.
   const unsaveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
+  /** Reloads the saved list, hiding rows with deletes still in flight so
+   * an intermediate reload can't resurrect an optimistically removed
+   * row. Null reads keep the old list. */
+  const reloadSaved = useCallback(async (): Promise<void> => {
+    const s = await getSaved();
+    if (s !== null) {
+      const pending = unsavingRef.current;
+      setSaved(
+        s.filter((e: SavedEntry): boolean => !pending.has(`${e.chapter}.${e.verse}`)),
+      );
+    }
+  }, [getSaved]);
+
   const load = useCallback(async (): Promise<void> => {
     // Null reads (DB errors) keep the old lists instead of wiping the
     // screen to an empty history / "No verses yet".
-    const [h, s] = await Promise.all([getHistory(), getSaved()]);
+    const [h, j] = await Promise.all([getHistory(), getJourney(getSetting)]);
     if (h !== null) {
       setEntries(h);
     }
-    if (s !== null) {
-      setSaved(s);
-    }
-    setJourney(await getJourney(getSetting));
-  }, [getHistory, getSaved, getSetting]);
+    setJourney(j);
+    // Saved reads go through the unsave queue so a focus reload can't
+    // resurrect a row whose delete is still in flight.
+    unsaveQueueRef.current = unsaveQueueRef.current.then(reloadSaved, reloadSaved);
+  }, [getHistory, getSetting, reloadSaved]);
 
   useFocusEffect(
     useCallback((): void => {
@@ -123,9 +136,10 @@ export default function History(): React.JSX.Element {
     const key = `${entry.chapter}.${entry.verse}`;
     if (unsavingRef.current.has(key)) return;
     unsavingRef.current.add(key);
-    // Optimistic: the row vanishes instantly. The queued op deletes then
-    // reloads; a failed delete re-adds the row via the reload, and the
-    // queue makes the final state deterministic.
+    // Optimistic: the row vanishes instantly. The queued op deletes, then
+    // reloadSaved reconciles — a failed delete surfaces an error and the
+    // reload restores the row; a failed reload keeps the optimistic state
+    // until the next focus reload.
     setSaved((prev: SavedEntry[]): SavedEntry[] =>
       prev.filter((e: SavedEntry): boolean => `${e.chapter}.${e.verse}` !== key),
     );
@@ -133,11 +147,11 @@ export default function History(): React.JSX.Element {
       try {
         // Delete-only: a toggle here could resurrect a row deleted
         // elsewhere instead of removing it.
-        await removeSaved(entry.chapter, entry.verse);
-        const s = await getSaved();
-        if (s !== null) {
-          setSaved(s);
+        const ok = await removeSaved(entry.chapter, entry.verse);
+        if (!ok) {
+          setError("Couldn't remove the bookmark. Please try again.");
         }
+        await reloadSaved();
       } finally {
         unsavingRef.current.delete(key);
       }
