@@ -180,32 +180,42 @@ export default function Home(): React.JSX.Element {
         params.chapter !== undefined ||
         params.verse !== undefined ||
         params.from !== undefined;
+      // Consuming a handled link so Prev/Next, the Today button, and
+      // remounts can't snap back to it. Only called with a verse on
+      // screen, so the clearing re-run hits the default-path guard.
+      const consumeLink = (): void => {
+        router.setParams({ chapter: undefined, verse: undefined, from: undefined });
+      };
       if (hasLink && (!Number.isInteger(ch) || !Number.isInteger(vs))) {
         // Malformed link: same handling as an unknown id — fresh starts
         // fall back to content with the error kept, in-session taps keep
         // the current verse with the error set.
         if (verseRef.current === null && !cancelled) {
           await showDefault(true);
-        } else {
+        } else if (!cancelled) {
           setError("Verse not found.");
-          initialized.current = true;
+        }
+        initialized.current = true;
+        if (!cancelled && verseRef.current !== null) {
+          consumeLink();
         }
         return;
       }
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
         const ok = await show(ch, vs, from);
-        if (ok && !cancelled) {
-          // Consume the link so Prev/Next, the Today button, and any
-          // remount can't snap back to it. verseRef is already set, so
-          // the clearing re-run hits the default-path guard below.
-          router.setParams({ chapter: undefined, verse: undefined, from: undefined });
-        }
         initialized.current = true;
+        if (!cancelled && verseRef.current !== null) {
+          // Settled with a verse on screen (newly shown or pre-existing).
+          consumeLink();
+        }
         if (!ok && !cancelled && verseRef.current === null) {
           // Fresh-start bad link: fall back to content but keep the error
           // so a bad widget/notification number doesn't look like success.
           // In-session taps keep the current verse (set by show) instead.
           await showDefault(true);
+          if (!cancelled && verseRef.current !== null) {
+            consumeLink();
+          }
         }
         return;
       }
