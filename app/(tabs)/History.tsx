@@ -42,6 +42,8 @@ function isYesterday(date: string): boolean {
   return sameDay(d, y);
 }
 
+const BOOKMARK_ERROR = "Couldn't remove the bookmark. Please try again.";
+
 export default function History(): React.JSX.Element {
   const router = useRouter();
   const { getHistory, clearHistory, getSetting, getChapterOpener, getSaved, removeSaved } = useDB();
@@ -136,6 +138,11 @@ export default function History(): React.JSX.Element {
     const key = `${entry.chapter}.${entry.verse}`;
     if (unsavingRef.current.has(key)) return;
     unsavingRef.current.add(key);
+    // A retry supersedes a previous bookmark failure; unrelated errors
+    // (e.g. journey) are left alone.
+    setError((prev: string | null): string | null =>
+      prev === BOOKMARK_ERROR ? null : prev,
+    );
     // Optimistic: the row vanishes instantly. The queued op deletes, then
     // reloadSaved reconciles — a failed delete surfaces an error and the
     // reload restores the row; a failed reload keeps the optimistic state
@@ -149,7 +156,10 @@ export default function History(): React.JSX.Element {
         // elsewhere instead of removing it.
         const ok = await removeSaved(entry.chapter, entry.verse);
         if (!ok) {
-          setError("Couldn't remove the bookmark. Please try again.");
+          setError(BOOKMARK_ERROR);
+          // Let the reload see this row again so a failed delete
+          // restores it on screen instead of staying hidden.
+          unsavingRef.current.delete(key);
         }
         await reloadSaved();
       } finally {
