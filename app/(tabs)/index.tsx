@@ -67,6 +67,7 @@ export default function Home(): React.JSX.Element {
       verseNum: number,
       source: string,
       record: boolean = true,
+      persistLast: boolean = true,
     ): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
@@ -84,8 +85,12 @@ export default function Home(): React.JSX.Element {
       if (record) {
         await recordVisit(v.chapter, v.verse, source);
       }
-      await setSetting(LAST_VERSE_KEY, key);
-      await setSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
+      // Skip persisting when the stored last-read couldn't be read: a
+      // VOTD fallback must never overwrite a verse it never saw.
+      if (persistLast) {
+        await setSetting(LAST_VERSE_KEY, key);
+        await setSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
+      }
       // Opening the verse of the day keeps the streak alive.
       const today = await getVerseOfDay();
       if (today) {
@@ -115,17 +120,18 @@ export default function Home(): React.JSX.Element {
       void (async (): Promise<void> => {
         if (!initialized.current) return;
         const [lastDate, today] = await Promise.all([
-          getSetting(LAST_VERSE_DATE_KEY),
+          tryGetSetting(LAST_VERSE_DATE_KEY),
           getVerseOfDay(),
         ]);
-        // A null read date means history was explicitly cleared — don't
-        // yank the on-screen verse in that case, only on a new day.
-        if (today && lastDate !== null && lastDate !== new Date().toDateString()) {
+        // Roll only on a confirmed read of another day: a null value
+        // means history was explicitly cleared (don't yank the on-screen
+        // verse), and a failed read means unknown (don't guess).
+        if (today && lastDate.ok && lastDate.value !== null && lastDate.value !== new Date().toDateString()) {
           await show(today.chapter, today.verse, "today", false);
         }
       })();
       return (): void => {};
-    }, [getSetting, getVerseOfDay, show]),
+    }, [tryGetSetting, getVerseOfDay, show]),
   );
 
   useEffect(() => {
@@ -142,15 +148,21 @@ export default function Home(): React.JSX.Element {
         }
         // Last-read is only current if read today; a new day (or a fresh
         // install) surfaces the verse of the day instead. Automatic
-        // displays don't record history entries.
+        // displays don't record history entries. Reads use the tri-state
+        // getter: a failed read falls back to VOTD without persisting,
+        // so it can never overwrite an unseen last-read.
         const [lastRaw, lastDate, today] = await Promise.all([
-          getSetting(LAST_VERSE_KEY),
-          getSetting(LAST_VERSE_DATE_KEY),
+          tryGetSetting(LAST_VERSE_KEY),
+          tryGetSetting(LAST_VERSE_DATE_KEY),
           getVerseOfDay(),
         ]);
         if (cancelled) return;
-        const m = typeof lastRaw === "string" ? lastRaw.match(/^(\d+)\.(\d+)$/) : null;
-        if (m && m[1] && m[2] && lastDate === new Date().toDateString()) {
+        const lastReadable = lastRaw.ok && lastDate.ok;
+        const m =
+          lastReadable && typeof lastRaw.value === "string"
+            ? lastRaw.value.match(/^(\d+)\.(\d+)$/)
+            : null;
+        if (m && m[1] && m[2] && lastDate.value === new Date().toDateString()) {
           if (await show(Number(m[1]), Number(m[2]), "history", false)) {
             initialized.current = true;
             return;
@@ -158,7 +170,7 @@ export default function Home(): React.JSX.Element {
           if (cancelled) return;
         }
         if (today) {
-          await show(today.chapter, today.verse, "today", false);
+          await show(today.chapter, today.verse, "today", false, lastReadable);
         } else if (!cancelled) {
           setVerse(null);
           verseRef.current = null;

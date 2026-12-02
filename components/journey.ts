@@ -78,12 +78,15 @@ export async function getJourney(
 }
 
 export async function startJourney(
-  setSetting: (key: string, value: string) => Promise<void>,
-): Promise<JourneyState> {
+  setSetting: (key: string, value: string) => Promise<boolean>,
+): Promise<JourneyState | null> {
   const now = new Date();
-  await setSetting("journey_start", isoDay(now));
-  await setSetting("journey_done", "0");
-  await setSetting("journey_last", "");
+  const started = await setSetting("journey_start", isoDay(now));
+  const zeroed = await setSetting("journey_done", "0");
+  const unstamped = await setSetting("journey_last", "");
+  // Never claim a journey that didn't land: callers must surface the
+  // failure instead of showing Day 1 progress that will vanish.
+  if (!started || !zeroed || !unstamped) return null;
   return { day: 1, chapter: 1, done: 0, total: JOURNEY_DAYS, finished: false };
 }
 

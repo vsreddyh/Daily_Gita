@@ -81,11 +81,12 @@ function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
 export default function Settings(): React.JSX.Element {
   const router = useRouter();
   const { language, setLanguage } = useLanguage();
-  const { getSetting, setSetting, getVerseForDate, getChapterOpener, tryGetSetting } = useDB();
+  const { getSetting, setSetting, getVerseForDate, getChapterOpener, tryGetSetting, trySetSetting } = useDB();
 
   const [streak, setStreak] = useState<number>(0);
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const JOURNEY_START_ERROR = "Couldn't start the journey. Please try again.";
   // Progress section renders section headers immediately, but the
   // destructive Start/Start-over buttons stay disabled until the first
   // load settles with a known journey state — tapping Start on an
@@ -151,7 +152,15 @@ export default function Settings(): React.JSX.Element {
           text: "Start",
           onPress: (): void => {
             void (async (): Promise<void> => {
-              setJourney(await startJourney(setSetting));
+              const j = await startJourney(trySetSetting);
+              if (j === null) {
+                setError(JOURNEY_START_ERROR);
+                return;
+              }
+              setError((prev: string | null): string | null =>
+                prev === JOURNEY_START_ERROR ? null : prev,
+              );
+              setJourney(j);
             })();
           },
         },

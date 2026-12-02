@@ -215,6 +215,7 @@ export function useDB(): {
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<void>;
     tryGetSetting: (key: string) => Promise<SettingResult>;
+    trySetSetting: (key: string, value: string) => Promise<boolean>;
   } {
   const db = useSQLiteContext();
 
@@ -486,6 +487,13 @@ export function useDB(): {
     try {
       await ensureHistorySchema();
       await db.runAsync("DELETE FROM history;");
+    } catch (error) {
+      console.error("Error clearing history:", error);
+      return false;
+    }
+    // Best-effort hygiene, not the clear itself: a failure here must not
+    // report the history clear as failed.
+    try {
       // Forget the last-read verse too, or the next cold start would
       // reopen the verse just cleared instead of the verse of the day.
       await ensureSettingsTable();
@@ -493,11 +501,10 @@ export function useDB(): {
         "DELETE FROM settings WHERE key IN (?, ?);",
         [LAST_VERSE_KEY, LAST_VERSE_DATE_KEY],
       );
-      return true;
     } catch (error) {
-      console.error("Error clearing history:", error);
-      return false;
+      console.error("Error clearing last-read verse:", error);
     }
+    return true;
   };
 
   /** Null on read error — callers must not treat that as "unsaved". */
@@ -606,6 +613,22 @@ export function useDB(): {
     }
   };
 
+  /** Like setSetting, but reports success so callers can avoid claiming
+   * a write that never landed (e.g. starting a journey). */
+  const trySetSetting = async (key: string, value: string): Promise<boolean> => {
+    try {
+      await ensureSettingsTable();
+      await db.runAsync(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+        [key, value],
+      );
+      return true;
+    } catch (error) {
+      console.error("Error writing setting:", error);
+      return false;
+    }
+  };
+
   /** Settings read that distinguishes a missing key from a database
    * failure. Use it anywhere a null would overwrite real progress. */
   const tryGetSetting = async (key: string): Promise<SettingResult> => {
@@ -639,5 +662,6 @@ export function useDB(): {
     getSetting,
     setSetting,
     tryGetSetting,
+    trySetSetting,
   };
 }

@@ -54,6 +54,9 @@ export default function History(): React.JSX.Element {
   const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<boolean>(false);
+  // Guards overlapping loads (rapid tab switches, Clear right after
+  // focus): only the latest load may apply its results.
+  const loadGenRef = useRef<number>(0);
   // Read failures by source. The empty branch shows the retry error only
   // when some source failed — a successful read clears its own flag, so
   // deliberate emptying (e.g. unsaving the last bookmark) never surfaces
@@ -89,10 +92,13 @@ export default function History(): React.JSX.Element {
   }, [getSaved]);
 
   const load = useCallback(async (): Promise<void> => {
+    const gen = ++loadGenRef.current;
+    const alive = (): boolean => loadGenRef.current === gen;
     // Null reads (DB errors) keep the old lists instead of wiping the
     // screen; loadFailed drives an error banner when there is nothing
     // to show instead of a false "No verses yet".
     const [h, j] = await Promise.all([getHistory(), getJourney(tryGetSetting)]);
+    if (!alive()) return;
     if (h !== null) {
       setEntries(h);
     }
@@ -113,6 +119,7 @@ export default function History(): React.JSX.Element {
     // the empty-state gate below never flashes on stale empties.
     unsaveQueueRef.current = unsaveQueueRef.current.then(reloadSaved, reloadSaved);
     const s = await unsaveQueueRef.current;
+    if (!alive()) return;
     // A failed read with nothing kept to show is a load failure, not an
     // empty library — the empty branch renders an error instead.
     setLoadFailed({ history: h === null, saved: s === null, journey: journeyFailed });
@@ -323,7 +330,7 @@ export default function History(): React.JSX.Element {
               className="mt-2 text-center"
               style={{ color: palette.inkDim, fontSize: 15, lineHeight: 23 }}
             >
-              Switch tabs and come back to retry — your verses are still saved on this device.
+              Switch tabs and come back to retry — your verses may still be on this device.
             </Text>
           </VStack>
         ) : (
