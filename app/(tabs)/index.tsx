@@ -105,7 +105,9 @@ export default function Home(): React.JSX.Element {
       }
       // Opening the verse of the day keeps the streak alive. A null
       // result means the count couldn't be verified or written — say so
-      // instead of letting the day silently lapse.
+      // instead of letting the day silently lapse. An unknown VOTD
+      // (failed verse-list read while the verse itself displayed) errors
+      // too: the streak may not count and there is no other signal.
       const today = await getVerseOfDay();
       if (today) {
         setTodayKey(`${today.chapter}.${today.verse}`);
@@ -115,6 +117,8 @@ export default function Home(): React.JSX.Element {
             progressErrors.push("Couldn't record today's streak. Reopen this verse to try again.");
           }
         }
+      } else {
+        progressErrors.push("Couldn't verify today's verse, so your streak may not count. Reopen this verse to try again.");
       }
       // Journey days are counted only once the chapter opener is actually
       // on screen — a failed display must not consume the day, so retrying
