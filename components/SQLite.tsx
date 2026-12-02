@@ -196,7 +196,7 @@ export function useDB(): {
     getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
     getChapterOpener: (chapter: number) => Promise<Verse | null>;
     recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
-    getHistory: () => Promise<HistoryEntry[]>;
+    getHistory: () => Promise<HistoryEntry[] | null>;
     clearHistory: () => Promise<void>;
     isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
     toggleSaved: (chapter: number, verse: number) => Promise<boolean | null>;
@@ -446,7 +446,7 @@ export function useDB(): {
     }
   };
 
-  const getHistory = async (): Promise<HistoryEntry[]> => {
+  const getHistory = async (): Promise<HistoryEntry[] | null> => {
     try {
       await ensureHistorySchema();
       const rows = await db.getAllAsync<{
@@ -467,7 +467,7 @@ export function useDB(): {
       }));
     } catch (error) {
       console.error("Error fetching history:", error);
-      return [];
+      return null;
     }
   };
 

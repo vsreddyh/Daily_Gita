@@ -52,12 +52,18 @@ export default function History(): React.JSX.Element {
   // In-flight unsaves by verse key: same-row double-taps collapse into
   // one, while taps on different rows proceed independently.
   const unsavingRef = useRef<Set<string>>(new Set());
+  // Serializes unsave operations so concurrent reloads can't interleave
+  // and resurrect a deleted row in the UI (last-writer-wins on stale
+  // reads). .then(run, run) keeps the chain alive past failures.
+  const unsaveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback(async (): Promise<void> => {
-    setEntries(await getHistory());
-    // A null read (DB error) keeps the old list instead of rendering
-    // an empty section / "No verses yet".
-    const s = await getSaved();
+    // Null reads (DB errors) keep the old lists instead of wiping the
+    // screen to an empty history / "No verses yet".
+    const [h, s] = await Promise.all([getHistory(), getSaved()]);
+    if (h !== null) {
+      setEntries(h);
+    }
     if (s !== null) {
       setSaved(s);
     }
@@ -117,7 +123,13 @@ export default function History(): React.JSX.Element {
     const key = `${entry.chapter}.${entry.verse}`;
     if (unsavingRef.current.has(key)) return;
     unsavingRef.current.add(key);
-    void (async (): Promise<void> => {
+    // Optimistic: the row vanishes instantly. The queued op deletes then
+    // reloads; a failed delete re-adds the row via the reload, and the
+    // queue makes the final state deterministic.
+    setSaved((prev: SavedEntry[]): SavedEntry[] =>
+      prev.filter((e: SavedEntry): boolean => `${e.chapter}.${e.verse}` !== key),
+    );
+    const run = async (): Promise<void> => {
       try {
         // Delete-only: a toggle here could resurrect a row deleted
         // elsewhere instead of removing it.
@@ -129,7 +141,8 @@ export default function History(): React.JSX.Element {
       } finally {
         unsavingRef.current.delete(key);
       }
-    })();
+    };
+    unsaveQueueRef.current = unsaveQueueRef.current.then(run, run);
   };
 
   const savedDate = (savedAt: number): string => {

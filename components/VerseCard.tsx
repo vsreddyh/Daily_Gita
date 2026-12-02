@@ -181,15 +181,25 @@ export function VerseActions({
   // must not set state for the new verse (the effect below reloads the
   // correct state for it).
   const liveKeyRef = useRef<string>("");
+  // Toggles applied per verse key. A same-verse effect read that started
+  // before the latest applied toggle must not clobber its result with a
+  // possibly pre-write value.
+  const toggleGenRef = useRef<Map<string, number>>(new Map());
 
   // Bookmark state follows the displayed verse. A null read (DB error)
   // keeps the old state instead of flashing "unsaved".
   useEffect(() => {
-    liveKeyRef.current = `${verse.chapter}.${verse.verse}`;
+    const key = `${verse.chapter}.${verse.verse}`;
+    liveKeyRef.current = key;
+    const seenGen = toggleGenRef.current.get(key) ?? 0;
     let cancelled = false;
     void (async (): Promise<void> => {
       const s = await isSaved(verse.chapter, verse.verse);
-      if (!cancelled && s !== null) {
+      if (
+        !cancelled &&
+        s !== null &&
+        (toggleGenRef.current.get(key) ?? 0) === seenGen
+      ) {
         setSaved(s);
       }
     })();
@@ -243,6 +253,7 @@ export function VerseActions({
         // Null (DB error) keeps the old state; a verse change since the
         // tap means the effect above owns the current verse's state.
         if (next !== null && liveKeyRef.current === key) {
+          toggleGenRef.current.set(key, (toggleGenRef.current.get(key) ?? 0) + 1);
           setSaved(next);
         }
       } finally {
