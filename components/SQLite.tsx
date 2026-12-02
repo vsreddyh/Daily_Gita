@@ -113,8 +113,16 @@ export interface HistoryEntry {
   time: string;
   chapter: number;
   verse: number;
-  /** Where the visit came from: today|browse|jump|search|link|notification|widget|history|journey. */
+  /** Where the visit came from: today|browse|jump|search|link|notification|widget|history|journey|saved. */
   source: string | null;
+}
+
+/** A user-saved bookmark. Ordered newest-first by callers. */
+export interface SavedEntry {
+  chapter: number;
+  verse: number;
+  /** Epoch millis when it was saved. */
+  savedAt: number;
 }
 
 interface VerseRow {
@@ -190,6 +198,9 @@ export function useDB(): {
     recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
     getHistory: () => Promise<HistoryEntry[]>;
     clearHistory: () => Promise<void>;
+    isSaved: (chapter: number, verse: number) => Promise<boolean>;
+    toggleSaved: (chapter: number, verse: number) => Promise<boolean>;
+    getSaved: () => Promise<SavedEntry[]>;
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<void>;
   } {
@@ -198,6 +209,14 @@ export function useDB(): {
   const ensureSettingsTable = async (): Promise<void> => {
     await db.execAsync(
       "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);",
+    );
+  };
+
+  /** Bookmarks live in their own table (never in history), created on
+   * first use so upgrades just work. One row per verse. */
+  const ensureSavedTable = async (): Promise<void> => {
+    await db.execAsync(
+      "CREATE TABLE IF NOT EXISTS saved (chapter TEXT NOT NULL, verse TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (chapter, verse));",
     );
   };
 
@@ -467,6 +486,63 @@ export function useDB(): {
     }
   };
 
+  const isSaved = async (chapter: number, verse: number): Promise<boolean> => {
+    try {
+      await ensureSavedTable();
+      const row = await db.getFirstAsync<{ chapter: string }>(
+        "SELECT chapter FROM saved WHERE chapter = ? AND verse = ?;",
+        [String(chapter), String(verse)],
+      );
+      return row !== null;
+    } catch (error) {
+      console.error("Error checking bookmark:", error);
+      return false;
+    }
+  };
+
+  /** Toggles the bookmark for a verse. Returns the new saved state. */
+  const toggleSaved = async (chapter: number, verse: number): Promise<boolean> => {
+    try {
+      await ensureSavedTable();
+      const saved = await isSaved(chapter, verse);
+      if (saved) {
+        await db.runAsync(
+          "DELETE FROM saved WHERE chapter = ? AND verse = ?;",
+          [String(chapter), String(verse)],
+        );
+        return false;
+      }
+      await db.runAsync(
+        "INSERT INTO saved (chapter, verse, saved_at) VALUES (?, ?, ?);",
+        [String(chapter), String(verse), Date.now()],
+      );
+      return true;
+    } catch (error) {
+      console.error("Error toggling bookmark:", error);
+      return false;
+    }
+  };
+
+  /** Bookmarks newest-first. */
+  const getSaved = async (): Promise<SavedEntry[]> => {
+    try {
+      await ensureSavedTable();
+      const rows = await db.getAllAsync<{
+        chapter: string;
+        verse: string;
+        saved_at: number;
+      }>("SELECT chapter, verse, saved_at FROM saved ORDER BY saved_at DESC, CAST(chapter AS INTEGER), CAST(verse AS INTEGER);");
+      return rows.map((r: { chapter: string; verse: string; saved_at: number }) => ({
+        chapter: Number(r.chapter),
+        verse: Number(r.verse),
+        savedAt: r.saved_at,
+      }));
+    } catch (error) {
+      console.error("Error fetching bookmarks:", error);
+      return [];
+    }
+  };
+
   const getSetting = async (key: string): Promise<string | null> => {
     try {
       await ensureSettingsTable();
@@ -503,6 +579,9 @@ export function useDB(): {
     recordVisit,
     getHistory,
     clearHistory,
+    isSaved,
+    toggleSaved,
+    getSaved,
     getSetting,
     setSetting,
   };

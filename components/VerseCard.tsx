@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type RefObject } from "react";
-import { Alert, Share } from "react-native";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Share } from "react-native";
 import { Box } from "./gluestack/box";
 import { HStack } from "./gluestack/hstack";
 import { Text } from "./gluestack/text";
@@ -8,7 +8,7 @@ import { Card } from "./gluestack/card";
 import { Ionicons } from "@expo/vector-icons";
 import * as Sharing from "expo-sharing";
 import type { ViewShotRef } from "react-native-view-shot";
-import { definitionFor, shlokaFor, type Verse } from "./SQLite";
+import { definitionFor, shlokaFor, useDB, type Verse } from "./SQLite";
 import { useLanguage } from "./LanguageContext";
 import { Ornament } from "./ui";
 import { fonts, palette } from "./theme";
@@ -168,10 +168,28 @@ export function VerseActions({
   shotRef: RefObject<ViewShotRef | null>;
 }): React.JSX.Element {
   const { language } = useLanguage();
+  const { isSaved, toggleSaved } = useDB();
   const [sharing, setSharing] = useState<boolean>(false);
   // Ref mirror of `sharing`: state updates need a re-render, so two taps
   // in the same frame would both see false. The ref guards synchronously.
   const sharingRef = useRef<boolean>(false);
+  const [saved, setSaved] = useState<boolean>(false);
+  // Serializes rapid taps so a double-tap can't toggle twice.
+  const savingRef = useRef<boolean>(false);
+
+  // Bookmark state follows the displayed verse.
+  useEffect(() => {
+    let cancelled = false;
+    void (async (): Promise<void> => {
+      const s = await isSaved(verse.chapter, verse.verse);
+      if (!cancelled) {
+        setSaved(s);
+      }
+    })();
+    return (): void => {
+      cancelled = true;
+    };
+  }, [verse.chapter, verse.verse, isSaved]);
 
   const shareVerse = (v: Verse): void => {
     if (sharingRef.current) return;
@@ -208,8 +226,16 @@ export function VerseActions({
     })();
   };
 
-  const comingSoon = (name: string): void => {
-    Alert.alert(name, "Arriving in the next update.");
+  const toggleSave = (): void => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    void (async (): Promise<void> => {
+      try {
+        setSaved(await toggleSaved(verse.chapter, verse.verse));
+      } finally {
+        savingRef.current = false;
+      }
+    })();
   };
 
   return (
@@ -231,13 +257,29 @@ export function VerseActions({
         </Text>
       </Pressable>
       <Pressable
-        className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
-        style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
-        onPress={(): void => comingSoon("Save")}
-        accessibilityLabel="Save this verse"
+        className="h-[52px] flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border"
+        style={
+          saved
+            ? { backgroundColor: palette.gold, borderColor: palette.gold }
+            : { borderColor: "rgba(183, 186, 0, 0.4)" }
+        }
+        onPress={toggleSave}
+        accessibilityLabel={saved ? "Remove bookmark" : "Save this verse"}
+        accessibilityState={{ selected: saved }}
       >
-        <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
-          Save
+        <Ionicons
+          name={saved ? "bookmark" : "bookmark-outline"}
+          size={18}
+          color={saved ? palette.bgDeep : palette.gold}
+        />
+        <Text
+          style={{
+            color: saved ? palette.bgDeep : palette.gold,
+            fontSize: 15,
+            fontWeight: "600",
+          }}
+        >
+          {saved ? "Saved" : "Save"}
         </Text>
       </Pressable>
     </HStack>

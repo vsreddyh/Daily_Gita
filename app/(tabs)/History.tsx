@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, ScrollView } from "react-native";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
@@ -8,7 +8,7 @@ import { Pressable } from "../../components/gluestack/pressable";
 import { Card } from "../../components/gluestack/card";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useDB, type HistoryEntry } from "../../components/SQLite";
+import { useDB, type HistoryEntry, type SavedEntry } from "../../components/SQLite";
 import { getJourney, type JourneyState } from "../../components/journey";
 import { IconButton, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
@@ -44,15 +44,19 @@ function isYesterday(date: string): boolean {
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory, getSetting, getChapterOpener } = useDB();
+  const { getHistory, clearHistory, getSetting, getChapterOpener, getSaved, toggleSaved } = useDB();
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Serializes rapid unsave taps so a double-tap can't re-save.
+  const unsavingRef = useRef<boolean>(false);
 
   const load = useCallback(async (): Promise<void> => {
     setEntries(await getHistory());
+    setSaved(await getSaved());
     setJourney(await getJourney(getSetting));
-  }, [getHistory, getSetting]);
+  }, [getHistory, getSaved, getSetting]);
 
   useFocusEffect(
     useCallback((): void => {
@@ -103,6 +107,25 @@ export default function History(): React.JSX.Element {
     ]);
   };
 
+  const unsave = (entry: SavedEntry): void => {
+    if (unsavingRef.current) return;
+    unsavingRef.current = true;
+    void (async (): Promise<void> => {
+      try {
+        await toggleSaved(entry.chapter, entry.verse);
+        setSaved(await getSaved());
+      } finally {
+        unsavingRef.current = false;
+      }
+    })();
+  };
+
+  const savedDate = (savedAt: number): string => {
+    const d = new Date(savedAt);
+    const pad = (n: number): string => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
+  };
+
   const dates = [...new Set(entries.map((e: HistoryEntry) => e.date))];
 
   const sourceLabel = (source: string | null): string => {
@@ -125,6 +148,8 @@ export default function History(): React.JSX.Element {
         return "journey";
       case "history":
         return "revisited";
+      case "saved":
+        return "saved";
       default:
         return "";
     }
@@ -176,7 +201,7 @@ export default function History(): React.JSX.Element {
           </Pressable>
         </HStack>
       ) : null}
-      {entries.length === 0 && (journey === null || journey.finished) ? (
+      {entries.length === 0 && saved.length === 0 && (journey === null || journey.finished) ? (
         <VStack className="flex-1 items-center justify-center p-10">
           <Ionicons
             name="time-outline"
@@ -238,6 +263,72 @@ export default function History(): React.JSX.Element {
                 </Text>
               )}
             </Pressable>
+          ) : null}
+          {saved.length > 0 ? (
+            <Box key="saved" className="mb-5">
+              <Text
+                className="mb-2.5 ml-1"
+                style={{
+                  fontFamily: fonts.display,
+                  color: palette.gold,
+                  fontSize: 17,
+                  lineHeight: 26,
+                }}
+              >
+                Saved
+              </Text>
+              <Card
+                className="gap-0 overflow-hidden rounded-[18px] border p-0 shadow-none"
+                style={{
+                  backgroundColor: palette.card,
+                  borderColor: "rgba(183, 186, 0, 0.18)",
+                }}
+              >
+                {saved.map((s: SavedEntry, i: number, arr: SavedEntry[]) => (
+                  <HStack
+                    key={`${s.chapter}.${s.verse}`}
+                    className="items-center gap-2 px-[18px] py-3.5"
+                    style={{
+                      borderBottomWidth:
+                        i === arr.length - 1 ? 0 : 1,
+                      borderBottomColor: "rgba(185, 196, 214, 0.12)",
+                    }}
+                  >
+                    <Pressable
+                      className="flex-1"
+                      onPress={(): void => openVerse(s, "saved")}
+                      accessibilityLabel={`Open Chapter ${s.chapter} Verse ${s.verse}`}
+                    >
+                      <VStack>
+                        <Text
+                          style={{
+                            color: palette.ink,
+                            fontSize: 16.5,
+                            fontWeight: "500",
+                          }}
+                        >
+                          Chapter {s.chapter} · Verse {s.verse}
+                        </Text>
+                        <Text
+                          className="mt-0.5"
+                          style={{ color: palette.inkFaint, fontSize: 13 }}
+                        >
+                          Saved · {savedDate(s.savedAt)}
+                        </Text>
+                      </VStack>
+                    </Pressable>
+                    <Pressable
+                      onPress={(): void => unsave(s)}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove Chapter ${s.chapter} Verse ${s.verse} from saved`}
+                    >
+                      <Ionicons name="bookmark" size={20} color={palette.gold} />
+                    </Pressable>
+                  </HStack>
+                ))}
+              </Card>
+            </Box>
           ) : null}
           {dates.map((date: string) => (
             <Box key={date} className="mb-5">
