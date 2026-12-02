@@ -36,7 +36,7 @@ export default function Home(): React.JSX.Element {
     verse?: string;
     from?: string;
   }>();
-  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting } =
+  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting, tryGetSetting, trySetSetting } =
     useDB();
   const { language } = useLanguage();
 
@@ -67,6 +67,7 @@ export default function Home(): React.JSX.Element {
       verseNum: number,
       source: string,
       record: boolean = true,
+      persistLast: boolean = true,
     ): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
@@ -79,30 +80,63 @@ export default function Home(): React.JSX.Element {
       setVerse(v);
       verseRef.current = v;
       const key = `${v.chapter}.${v.verse}`;
+      // Progress write failures accumulate instead of overwriting each
+      // other, so a combined failure still shows every message.
+      const progressErrors: string[] = [];
       // Automatic displays (cold-start default, midnight rollover) don't
       // create history entries, or Clear History could never stick.
+      // A failed visit write is surfaced below like the other progress
+      // writes instead of implying it landed.
       if (record) {
-        await recordVisit(v.chapter, v.verse, source);
+        const visitOk = await recordVisit(v.chapter, v.verse, source);
+        if (!visitOk) {
+          progressErrors.push("Couldn't record this visit. Reopen this verse to try again.");
+        }
       }
-      await setSetting(LAST_VERSE_KEY, key);
-      await setSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
-      // Opening the verse of the day keeps the streak alive.
+      // Skip persisting when the stored last-read couldn't be read: a
+      // VOTD fallback must never overwrite a verse it never saw. A
+      // failed write is surfaced like the streak/journey paths below.
+      if (persistLast) {
+        const wroteVerse = await trySetSetting(LAST_VERSE_KEY, key);
+        const wroteDate = await trySetSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
+        if (!wroteVerse || !wroteDate) {
+          progressErrors.push("Couldn't remember this verse. Reopen it to try again.");
+        }
+      }
+      // Opening the verse of the day keeps the streak alive. A null
+      // result means the count couldn't be verified or written — say so
+      // instead of letting the day silently lapse. An unknown VOTD
+      // (failed verse-list read while the verse itself displayed) errors
+      // too: the streak may not count and there is no other signal.
       const today = await getVerseOfDay();
       if (today) {
         setTodayKey(`${today.chapter}.${today.verse}`);
         if (`${today.chapter}.${today.verse}` === key) {
-          await recordStreakDay(getSetting, setSetting);
+          const recorded = await recordStreakDay(tryGetSetting, trySetSetting);
+          if (recorded === null) {
+            progressErrors.push("Couldn't record today's streak. Reopen this verse to try again.");
+          }
         }
+      } else {
+        progressErrors.push("Couldn't verify today's verse, so your streak may not count. Reopen this verse to try again.");
       }
       // Journey days are counted only once the chapter opener is actually
       // on screen — a failed display must not consume the day, so retrying
       // Continue re-resolves the same chapter instead of skipping it.
+      // Only a failed write attempt errors: no journey (or nothing due)
+      // is not a failure.
       if (source === "journey") {
-        await maybeAdvanceJourney(getSetting, setSetting, v.chapter);
+        const advanced = await maybeAdvanceJourney(tryGetSetting, trySetSetting, v.chapter);
+        if (advanced.failed) {
+          progressErrors.push("Couldn't advance your journey. Reopen this chapter to try again.");
+        }
+      }
+      if (progressErrors.length > 0) {
+        setError(progressErrors.join(" "));
       }
       return true;
     },
-    [getVerse, getVerseOfDay, recordVisit, getSetting, setSetting],
+    [getVerse, getVerseOfDay, recordVisit, tryGetSetting, trySetSetting],
   );
 
   useFocusEffect(
@@ -115,17 +149,18 @@ export default function Home(): React.JSX.Element {
       void (async (): Promise<void> => {
         if (!initialized.current) return;
         const [lastDate, today] = await Promise.all([
-          getSetting(LAST_VERSE_DATE_KEY),
+          tryGetSetting(LAST_VERSE_DATE_KEY),
           getVerseOfDay(),
         ]);
-        // A null read date means history was explicitly cleared — don't
-        // yank the on-screen verse in that case, only on a new day.
-        if (today && lastDate !== null && lastDate !== new Date().toDateString()) {
+        // Roll only on a confirmed read of another day: a null value
+        // means history was explicitly cleared (don't yank the on-screen
+        // verse), and a failed read means unknown (don't guess).
+        if (today && lastDate.ok && lastDate.value !== null && lastDate.value !== new Date().toDateString()) {
           await show(today.chapter, today.verse, "today", false);
         }
       })();
       return (): void => {};
-    }, [getSetting, getVerseOfDay, show]),
+    }, [tryGetSetting, getVerseOfDay, show]),
   );
 
   useEffect(() => {
@@ -142,15 +177,21 @@ export default function Home(): React.JSX.Element {
         }
         // Last-read is only current if read today; a new day (or a fresh
         // install) surfaces the verse of the day instead. Automatic
-        // displays don't record history entries.
+        // displays don't record history entries. Reads use the tri-state
+        // getter: a failed read falls back to VOTD without persisting,
+        // so it can never overwrite an unseen last-read.
         const [lastRaw, lastDate, today] = await Promise.all([
-          getSetting(LAST_VERSE_KEY),
-          getSetting(LAST_VERSE_DATE_KEY),
+          tryGetSetting(LAST_VERSE_KEY),
+          tryGetSetting(LAST_VERSE_DATE_KEY),
           getVerseOfDay(),
         ]);
         if (cancelled) return;
-        const m = typeof lastRaw === "string" ? lastRaw.match(/^(\d+)\.(\d+)$/) : null;
-        if (m && m[1] && m[2] && lastDate === new Date().toDateString()) {
+        const lastReadable = lastRaw.ok && lastDate.ok;
+        const m =
+          lastReadable && typeof lastRaw.value === "string"
+            ? lastRaw.value.match(/^(\d+)\.(\d+)$/)
+            : null;
+        if (m && m[1] && m[2] && lastDate.value === new Date().toDateString()) {
           if (await show(Number(m[1]), Number(m[2]), "history", false)) {
             initialized.current = true;
             return;
@@ -158,7 +199,7 @@ export default function Home(): React.JSX.Element {
           if (cancelled) return;
         }
         if (today) {
-          await show(today.chapter, today.verse, "today", false);
+          await show(today.chapter, today.verse, "today", false, lastReadable);
         } else if (!cancelled) {
           setVerse(null);
           verseRef.current = null;

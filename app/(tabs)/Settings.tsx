@@ -81,16 +81,38 @@ function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
 export default function Settings(): React.JSX.Element {
   const router = useRouter();
   const { language, setLanguage } = useLanguage();
-  const { getSetting, setSetting, getVerseForDate, getChapterOpener } = useDB();
+  const { getSetting, setSetting, getVerseForDate, getChapterOpener, tryGetSetting, trySetSetting } = useDB();
 
   const [streak, setStreak] = useState<number>(0);
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const JOURNEY_START_ERROR = "Couldn't start the journey. Please try again.";
+  // Progress section renders section headers immediately, but the
+  // destructive Start/Start-over buttons stay disabled until the first
+  // load settles with a known journey state — tapping Start on an
+  // unreadable settings read would overwrite real progress.
+  const [progressLoaded, setProgressLoaded] = useState<boolean>(false);
+  const [journeyKnown, setJourneyKnown] = useState<boolean>(false);
+  // A missing streak read leaves the display at its initial 0, which is
+  // only honest when the keys are confirmed absent (fresh install) — an
+  // unreadable streak must not masquerade as "no streak".
+  const [streakKnown, setStreakKnown] = useState<boolean>(false);
 
   const loadProgress = useCallback(async (): Promise<void> => {
-    setStreak(await readStreak(getSetting));
-    setJourney(await getJourney(getSetting));
-  }, [getSetting]);
+    const s = await readStreak(tryGetSetting);
+    if (s !== null) {
+      setStreak(s);
+      setStreakKnown(true);
+    }
+    const j = await getJourney(tryGetSetting);
+    if (j !== undefined) {
+      setJourney((prev: JourneyState | null): JourneyState | null =>
+        j === null && prev !== null ? prev : j,
+      );
+      setJourneyKnown(true);
+    }
+    setProgressLoaded(true);
+  }, [tryGetSetting]);
 
   useFocusEffect(
     useCallback((): void => {
@@ -135,7 +157,15 @@ export default function Settings(): React.JSX.Element {
           text: "Start",
           onPress: (): void => {
             void (async (): Promise<void> => {
-              setJourney(await startJourney(setSetting));
+              const j = await startJourney(trySetSetting);
+              if (j === null) {
+                setError(JOURNEY_START_ERROR);
+                return;
+              }
+              setError((prev: string | null): string | null =>
+                prev === JOURNEY_START_ERROR ? null : prev,
+              );
+              setJourney(j);
             })();
           },
         },
@@ -548,6 +578,23 @@ export default function Settings(): React.JSX.Element {
         >
           Your streak and 18-day journey live here.
         </Text>
+        {progressLoaded && !journeyKnown ? (
+          <Text
+            className="mb-3.5 ml-1"
+            style={{ color: "#F0938A", fontSize: 13.5 }}
+          >
+            Couldn&apos;t load your journey — reopen this tab to try again. Starting
+            a journey is disabled until it loads.
+          </Text>
+        ) : null}
+        {progressLoaded && !streakKnown ? (
+          <Text
+            className="mb-3.5 ml-1"
+            style={{ color: "#F0938A", fontSize: 13.5 }}
+          >
+            Couldn&apos;t load your streak — reopen this tab to try again.
+          </Text>
+        ) : null}
         <Card
           className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
           style={{
@@ -588,6 +635,8 @@ export default function Settings(): React.JSX.Element {
               onPress={(): void => beginJourney(true)}
               accessibilityRole="button"
               accessibilityLabel="Start 18-day journey"
+              disabled={!progressLoaded || !journeyKnown}
+              style={{ opacity: progressLoaded && journeyKnown ? 1 : 0.4 }}
             >
               <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
                 Start
@@ -624,6 +673,8 @@ export default function Settings(): React.JSX.Element {
                 onPress={(): void => beginJourney(false)}
                 accessibilityRole="button"
                 accessibilityLabel="Start the journey over"
+                disabled={!progressLoaded || !journeyKnown}
+                style={{ opacity: progressLoaded && journeyKnown ? 1 : 0.4 }}
               >
                 <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
                   Start over

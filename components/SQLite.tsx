@@ -2,6 +2,16 @@ import { useSQLiteContext } from "expo-sqlite";
 
 export type Language = "en" | "hi" | "te";
 
+/** Result of a settings read that distinguishes "missing key"
+ * ({ ok: true, value: null }) from a database failure ({ ok: false }).
+ * The plain getSetting collapses both to null, which is fine for
+ * best-effort prefs but wrong for progress state (streaks, journeys,
+ * last-read) where a failed read must never overwrite real data. */
+export interface SettingResult {
+  ok: boolean;
+  value: string | null;
+}
+
 /** Last-read verse ("chapter.verse") and the date it was read
  * (Date#toDateString). Home reopens it on cold start only when the date
  * is today; clearing history clears both. */
@@ -113,8 +123,16 @@ export interface HistoryEntry {
   time: string;
   chapter: number;
   verse: number;
-  /** Where the visit came from: today|browse|jump|search|link|notification|widget|history|journey. */
+  /** Where the visit came from: today|browse|jump|search|link|notification|widget|history|journey|saved. */
   source: string | null;
+}
+
+/** A user-saved bookmark. Ordered newest-first by callers. */
+export interface SavedEntry {
+  chapter: number;
+  verse: number;
+  /** Epoch millis when it was saved. */
+  savedAt: number;
 }
 
 interface VerseRow {
@@ -187,17 +205,31 @@ export function useDB(): {
     getVerseForDate: (date: Date) => Promise<Verse | null>;
     getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
     getChapterOpener: (chapter: number) => Promise<Verse | null>;
-    recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
-    getHistory: () => Promise<HistoryEntry[]>;
-    clearHistory: () => Promise<void>;
+    recordVisit: (chapter: number, verse: number, source?: string) => Promise<boolean>;
+    getHistory: () => Promise<HistoryEntry[] | null>;
+    clearHistory: () => Promise<boolean>;
+    isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
+    addSaved: (chapter: number, verse: number) => Promise<boolean>;
+    removeSaved: (chapter: number, verse: number) => Promise<boolean>;
+    getSaved: () => Promise<SavedEntry[] | null>;
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<void>;
+    tryGetSetting: (key: string) => Promise<SettingResult>;
+    trySetSetting: (key: string, value: string) => Promise<boolean>;
   } {
   const db = useSQLiteContext();
 
   const ensureSettingsTable = async (): Promise<void> => {
     await db.execAsync(
       "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);",
+    );
+  };
+
+  /** Bookmarks live in their own table (never in history), created on
+   * first use so upgrades just work. One row per verse. */
+  const ensureSavedTable = async (): Promise<void> => {
+    await db.execAsync(
+      "CREATE TABLE IF NOT EXISTS saved (chapter TEXT NOT NULL, verse TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (chapter, verse));",
     );
   };
 
@@ -337,25 +369,30 @@ export function useDB(): {
 
   /** Deterministic verse for a given calendar date, over all 701 rows. */
   const getVerseForDate = async (date: Date): Promise<Verse | null> => {
-    const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-      "SELECT chapter, verse FROM verses ORDER BY rowid;",
-    );
-    if (rows.length === 0) return null;
-    // Calendar day-of-year (Jan 1 = 1), computed from month/day parts so
-    // DST transitions can't shift it. Matches the widget's
-    // Calendar.DAY_OF_YEAR mapping exactly; millis/86400000 division
-    // lags by one after spring-forward in DST zones.
-    const y = date.getFullYear();
-    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
-    const monthDays = [
-      31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
-    ];
-    let dayOfYear = date.getDate();
-    for (let m = 0; m < date.getMonth(); m++) dayOfYear += monthDays[m] ?? 0;
-    const idx =
-      ((dayOfYear % rows.length) + rows.length) % rows.length;
-    const pick = rows[idx];
-    return getVerse(Number(pick.chapter), Number(pick.verse));
+    try {
+      const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+        "SELECT chapter, verse FROM verses ORDER BY rowid;",
+      );
+      if (rows.length === 0) return null;
+      // Calendar day-of-year (Jan 1 = 1), computed from month/day parts so
+      // DST transitions can't shift it. Matches the widget's
+      // Calendar.DAY_OF_YEAR mapping exactly; millis/86400000 division
+      // lags by one after spring-forward in DST zones.
+      const y = date.getFullYear();
+      const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+      const monthDays = [
+        31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+      ];
+      let dayOfYear = date.getDate();
+      for (let m = 0; m < date.getMonth(); m++) dayOfYear += monthDays[m] ?? 0;
+      const idx =
+        ((dayOfYear % rows.length) + rows.length) % rows.length;
+      const pick = rows[idx];
+      return getVerse(Number(pick.chapter), Number(pick.verse));
+    } catch (error) {
+      console.error("Error fetching verse for date:", error);
+      return null;
+    }
   };
 
   /** Deterministic verse of the day: day-of-year mapped onto the verse list. */
@@ -399,7 +436,9 @@ export function useDB(): {
     }
   };
 
-  const recordVisit = async (chapter: number, verse: number, source?: string): Promise<void> => {
+  /** Records a visit unless it duplicates the newest row. Returns false
+   * on DB failure so callers can say so instead of implying it landed. */
+  const recordVisit = async (chapter: number, verse: number, source?: string): Promise<boolean> => {
     try {
       await ensureHistorySchema();
       const last = await db.getFirstAsync<{ chapter: string; verse: string }>(
@@ -410,7 +449,7 @@ export function useDB(): {
         Number(last.chapter) === chapter &&
         Number(last.verse) === verse
       ) {
-        return;
+        return true;
       }
       const { date, time } = todayStrings();
       await db.runAsync(
@@ -421,12 +460,14 @@ export function useDB(): {
       await db.runAsync(
         "DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 2000);",
       );
+      return true;
     } catch (error) {
       console.error("Error recording history:", error);
+      return false;
     }
   };
 
-  const getHistory = async (): Promise<HistoryEntry[]> => {
+  const getHistory = async (): Promise<HistoryEntry[] | null> => {
     try {
       await ensureHistorySchema();
       const rows = await db.getAllAsync<{
@@ -447,23 +488,103 @@ export function useDB(): {
       }));
     } catch (error) {
       console.error("Error fetching history:", error);
-      return [];
+      return null;
     }
   };
 
-  const clearHistory = async (): Promise<void> => {
+  const clearHistory = async (): Promise<boolean> => {
     try {
       await ensureHistorySchema();
       await db.runAsync("DELETE FROM history;");
+    } catch (error) {
+      console.error("Error clearing history:", error);
+      return false;
+    }
+    // Best-effort hygiene, not the clear itself: a failure here must not
+    // report the history clear as failed.
+    try {
       // Forget the last-read verse too, or the next cold start would
-      // reopen (and re-record) the verse just cleared.
+      // reopen the verse just cleared instead of the verse of the day.
       await ensureSettingsTable();
       await db.runAsync(
         "DELETE FROM settings WHERE key IN (?, ?);",
         [LAST_VERSE_KEY, LAST_VERSE_DATE_KEY],
       );
     } catch (error) {
-      console.error("Error clearing history:", error);
+      console.error("Error clearing last-read verse:", error);
+    }
+    return true;
+  };
+
+  /** Null on read error — callers must not treat that as "unsaved". */
+  const isSaved = async (chapter: number, verse: number): Promise<boolean | null> => {
+    try {
+      await ensureSavedTable();
+      const row = await db.getFirstAsync<{ chapter: string }>(
+        "SELECT chapter FROM saved WHERE chapter = ? AND verse = ?;",
+        [String(chapter), String(verse)],
+      );
+      return row !== null;
+    } catch (error) {
+      console.error("Error checking bookmark:", error);
+      return null;
+    }
+  };
+
+  /** Inserts a bookmark if missing; never deletes. The add-side twin of
+   * removeSaved: single-direction writes can't resurrect or wrongly
+   * delete on stale reads. Returns false on DB error. */
+  const addSaved = async (chapter: number, verse: number): Promise<boolean> => {
+    try {
+      await ensureSavedTable();
+      await db.runAsync(
+        "INSERT OR IGNORE INTO saved (chapter, verse, saved_at) VALUES (?, ?, ?);",
+        [String(chapter), String(verse), Date.now()],
+      );
+      return true;
+    } catch (error) {
+      console.error("Error adding bookmark:", error);
+      return false;
+    }
+  };
+
+  /** Removes a bookmark if present; never inserts. Paired with
+   * addSaved: single-direction writes converge under any interleaving,
+   * since neither can resurrect a row deleted elsewhere nor delete a
+   * row saved elsewhere. Returns false on DB error (the row may still
+   * exist — callers must surface it). */
+  const removeSaved = async (chapter: number, verse: number): Promise<boolean> => {
+    try {
+      await ensureSavedTable();
+      await db.runAsync(
+        "DELETE FROM saved WHERE chapter = ? AND verse = ?;",
+        [String(chapter), String(verse)],
+      );
+      return true;
+    } catch (error) {
+      console.error("Error removing bookmark:", error);
+      return false;
+    }
+  };
+
+  /** Bookmarks newest-first, or null on read error (callers must keep
+   * the old list, not render an empty one). */
+  const getSaved = async (): Promise<SavedEntry[] | null> => {
+    try {
+      await ensureSavedTable();
+      const rows = await db.getAllAsync<{
+        chapter: string;
+        verse: string;
+        saved_at: number;
+      }>("SELECT chapter, verse, saved_at FROM saved ORDER BY saved_at DESC, CAST(chapter AS INTEGER), CAST(verse AS INTEGER);");
+      return rows.map((r: { chapter: string; verse: string; saved_at: number }) => ({
+        chapter: Number(r.chapter),
+        verse: Number(r.verse),
+        savedAt: r.saved_at,
+      }));
+    } catch (error) {
+      console.error("Error fetching bookmarks:", error);
+      return null;
     }
   };
 
@@ -493,6 +614,38 @@ export function useDB(): {
     }
   };
 
+  /** Like setSetting, but reports success so callers can avoid claiming
+   * a write that never landed (e.g. starting a journey). */
+  const trySetSetting = async (key: string, value: string): Promise<boolean> => {
+    try {
+      await ensureSettingsTable();
+      await db.runAsync(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+        [key, value],
+      );
+      return true;
+    } catch (error) {
+      console.error("Error writing setting:", error);
+      return false;
+    }
+  };
+
+  /** Settings read that distinguishes a missing key from a database
+   * failure. Use it anywhere a null would overwrite real progress. */
+  const tryGetSetting = async (key: string): Promise<SettingResult> => {
+    try {
+      await ensureSettingsTable();
+      const row = await db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM settings WHERE key = ?;",
+        [key],
+      );
+      return { ok: true, value: row?.value ?? null };
+    } catch (error) {
+      console.error("Error reading setting:", error);
+      return { ok: false, value: null };
+    }
+  };
+
   return {
     getVerse,
     searchVerses,
@@ -503,7 +656,13 @@ export function useDB(): {
     recordVisit,
     getHistory,
     clearHistory,
+    isSaved,
+    addSaved,
+    removeSaved,
+    getSaved,
     getSetting,
     setSetting,
+    tryGetSetting,
+    trySetSetting,
   };
 }
