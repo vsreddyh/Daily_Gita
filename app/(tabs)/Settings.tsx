@@ -98,11 +98,11 @@ export default function Settings(): React.JSX.Element {
       setStreak(s);
     }
     const j = await getJourney(getSetting);
-    // A started journey is never deleted, so a null over a previous
-    // journey must be a failed settings read — keep the old state.
-    setJourney((prev: JourneyState | null): JourneyState | null =>
-      j === null && prev !== null ? prev : j,
-    );
+    if (j !== undefined) {
+      setJourney((prev: JourneyState | null): JourneyState | null =>
+        j === null && prev !== null ? prev : j,
+      );
+    }
     setProgressLoaded(true);
   }, [getSetting]);
 

@@ -88,12 +88,18 @@ export default function History(): React.JSX.Element {
     if (h !== null) {
       setEntries(h);
     }
-    // getJourney returns null both for "no journey" and for a failed
-    // settings read; a started journey is never deleted, so a null over
-    // a previous journey must be a failed read — keep the old state.
-    setJourney((prev: JourneyState | null): JourneyState | null =>
-      j === null && prev !== null ? prev : j,
-    );
+    // getJourney returns undefined on a failed/partial read (vs null for
+    // genuinely no journey) and never overwrites with it; a started
+    // journey is also never deleted, so a null over a previous journey
+    // must likewise be a failed read — keep the old state.
+    let journeyFailed = false;
+    if (j !== undefined) {
+      setJourney((prev: JourneyState | null): JourneyState | null =>
+        j === null && prev !== null ? prev : j,
+      );
+    } else {
+      journeyFailed = true;
+    }
     // Saved reads go through the unsave queue so a focus reload can't
     // resurrect a row whose delete is still in flight; awaiting it means
     // the empty-state gate below never flashes on stale empties.
@@ -101,7 +107,7 @@ export default function History(): React.JSX.Element {
     const s = await unsaveQueueRef.current;
     // A failed read with nothing kept to show is a load failure, not an
     // empty library — the empty branch renders an error instead.
-    setLoadFailed(h === null || s === null);
+    setLoadFailed(h === null || s === null || journeyFailed);
     setLoaded(true);
   }, [getHistory, getSetting, reloadSaved]);
 

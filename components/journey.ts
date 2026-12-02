@@ -43,16 +43,27 @@ export interface JourneyState {
   finished: boolean;
 }
 
+/**
+ * Reads the journey, distinguishing "no journey" (null) from a failed or
+ * partial read (undefined). A start date is always written alongside its
+ * counter, so a missing start with a present counter — or a present start
+ * with an unreadable counter — means the read failed, not Day 1.
+ * Callers must keep old state on undefined, never overwrite with it.
+ */
 export async function getJourney(
   getSetting: (key: string) => Promise<string | null>,
-): Promise<JourneyState | null> {
+): Promise<JourneyState | null | undefined> {
   const startRaw = await getSetting("journey_start");
   const start = parseISO(startRaw);
-  if (!start) return null;
+  if (!start) {
+    if (startRaw !== null) return undefined; // corrupt start value
+    const doneRaw = await getSetting("journey_done");
+    const lastRaw = await getSetting("journey_last");
+    if (doneRaw !== null || (lastRaw !== null && lastRaw !== "")) return undefined;
+    return null;
+  }
   const doneRaw = await getSetting("journey_done");
-  // A start date with an unreadable count is a partial read, not a fresh
-  // Day 1 — never fabricate progress from it; callers keep old state.
-  if (doneRaw === null) return null;
+  if (doneRaw === null) return undefined;
   const done = Number(doneRaw) || 0;
   const day = Math.min(JOURNEY_DAYS, Math.max(1, daysBetween(start, new Date()) + 1));
   if (done >= JOURNEY_DAYS) {
@@ -83,7 +94,7 @@ export async function maybeAdvanceJourney(
   getSetting: (key: string) => Promise<string | null>,
   setSetting: (key: string, value: string) => Promise<void>,
   chapter: number,
-): Promise<JourneyState | null> {
+): Promise<JourneyState | null | undefined> {
   const j = await getJourney(getSetting);
   if (!j || j.finished) return j;
   const lastAdvance = await getSetting("journey_last");
