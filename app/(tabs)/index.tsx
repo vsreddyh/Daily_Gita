@@ -1,30 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, ScrollView, Share } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, ScrollView } from "react-native";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
 import { Pressable } from "../../components/gluestack/pressable";
 import { Spinner } from "../../components/gluestack/spinner";
 import { Card } from "../../components/gluestack/card";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import {
-  definitionFor,
-  shlokaFor,
-  useDB,
-  type Verse,
-} from "../../components/SQLite";
+import { useDB, type Verse } from "../../components/SQLite";
 import { resyncNotifications } from "../../components/notifications";
 import { readStreak, recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
 import { getJourney, maybeAdvanceJourney, startJourney, type JourneyState } from "../../components/journey";
 
 import ViewShot, { type ViewShotRef } from "react-native-view-shot";
-import * as Sharing from "expo-sharing";
 import Svg, { Circle } from "react-native-svg";
 import { useLanguage } from "../../components/LanguageContext";
-import { Eyebrow, Ornament, Screen, TopBar } from "../../components/ui";
-import { fonts, palette } from "../../components/theme";
+import { Eyebrow, Screen, TopBar } from "../../components/ui";
+import { palette } from "../../components/theme";
+import { VerseActions, VerseCard } from "../../components/VerseCard";
 
 
 function todayLine(): string {
@@ -57,105 +52,25 @@ function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
   );
 }
 
-function WordMeanings({ entries }: { entries: [string, string][] }): React.JSX.Element {
-  const [expanded, setExpanded] = useState<boolean>(false);
-  return (
-    <Box
-      className="mt-4 border-t pt-1"
-      style={{ borderColor: "rgba(183, 186, 0, 0.18)" }}
-    >
-      <Pressable
-        className="flex-row items-center justify-between py-2.5"
-        onPress={(): void => setExpanded((prev: boolean): boolean => !prev)}
-        accessibilityRole="button"
-        accessibilityLabel={`Word meanings, ${expanded ? "expanded" : "collapsed"}`}
-        accessibilityHint={
-          expanded
-            ? "Collapses the word-meanings list"
-            : "Expands the word-meanings list"
-        }
-        accessibilityState={{ expanded }}
-      >
-        <Text
-          className="uppercase"
-          style={{
-            color: palette.gold,
-            fontSize: 11,
-            letterSpacing: 2.5,
-          }}
-        >
-          Word meanings · {entries.length}
-        </Text>
-        <Ionicons
-          name={expanded ? "chevron-up" : "chevron-down"}
-          size={18}
-          color={palette.gold}
-        />
-      </Pressable>
-      {expanded ? (
-        <Box className="pb-1 pt-1">
-          {entries.map(([word, meaning]: [string, string]) => (
-            <Box key={word} className="py-[6px]">
-              <Text
-                style={{
-                  color: palette.inkDim,
-                  fontSize: 15,
-                  lineHeight: 24,
-                }}
-              >
-                <Text
-                  style={{
-                    color: palette.ink,
-                    fontWeight: "600",
-                  }}
-                >
-                  {word}
-                </Text>
-                {" — "}
-                {meaning}
-              </Text>
-            </Box>
-          ))}
-        </Box>
-      ) : null}
-    </Box>
-  );
-}
-
 export default function Home(): React.JSX.Element {
+  const { getVerseOfDay, getVerseForDate, getChapterOpener, recordVisit, getSetting, setSetting } =
+    useDB();
+  const { language } = useLanguage();
+  const router = useRouter();
+  // Legacy entry points (old widget links, stale notifications) still land
+  // on "/" with verse params; the reader screen owns those now.
   const params = useLocalSearchParams<{
     chapter?: string;
     verse?: string;
     from?: string;
   }>();
-  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, getChapterOpener, recordVisit, getSetting, setSetting } =
-    useDB();
-  const { language } = useLanguage();
 
   const [verse, setVerse] = useState<Verse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [todayKey, setTodayKey] = useState<string | null>(null);
   const [streak, setStreak] = useState<number>(0);
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const shotRef = useRef<ViewShotRef | null>(null);
-  const [sharing, setSharing] = useState<boolean>(false);
-  // Ref mirror of `sharing`: state updates need a re-render, so two taps
-  // in the same frame would both see false. The ref guards synchronously.
-  const sharingRef = useRef<boolean>(false);
-  const lastRecorded = useRef<string | null>(null);
-  const initialized = useRef(false);
-  const todayKeyRef = useRef<string | null>(null);
-  // Word-meanings come from the bundled DB (offline, English-only).
-  // Collapsed by default; the keyed child below resets on verse change so
-  // a shared PNG captures exactly what is on screen.
-  const dictEntries = useMemo((): [string, string][] => {
-    if (!verse) return [];
-    return Object.entries(verse.engDict ?? {}).filter(
-      ([word, meaning]: [string, string]): boolean =>
-        word.trim() !== "" && String(meaning).trim() !== "",
-    );
-  }, [verse]);
-  const showDict = language === "en" && dictEntries.length > 0;
+  const redirected = useRef(false);
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
   useEffect((): void => {
@@ -166,93 +81,60 @@ export default function Home(): React.JSX.Element {
 
   useFocusEffect(
     useCallback((): (() => void) => {
-      // Tabs stay mounted: refresh journey progress, streak, and the
-      // verse-of-the-day marker on every return, or a midnight rollover
-      // would never show until the next navigation.
+      // Tabs stay mounted: refresh journey progress and streak on every
+      // return, or a midnight rollover would never show until relaunch.
       void (async (): Promise<void> => {
-        const [j, s, t] = await Promise.all([
+        const [j, s] = await Promise.all([
           getJourney(getSetting),
           readStreak(getSetting),
-          getVerseOfDay(),
         ]);
         setJourney(j);
         setStreak(s);
-        if (t) {
-          setTodayKey(`${t.chapter}.${t.verse}`);
-          todayKeyRef.current = `${t.chapter}.${t.verse}`;
-        }
       })();
       return (): void => {};
-    }, [getSetting, getVerseOfDay]),
-  );
-
-  const showVerse = useCallback(
-    async (chapter: number, verseNum: number, record: boolean = true, source?: string): Promise<boolean> => {
-      const v = await getVerse(chapter, verseNum);
-      if (!v) {
-        setError("Verse not found.");
-        return false;
-      }
-      setError(null);
-      setVerse(v);
-      const key = `${v.chapter}.${v.verse}`;
-      if (record && lastRecorded.current !== key) {
-        lastRecorded.current = key;
-        await recordVisit(v.chapter, v.verse, source ?? "link");
-        setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
-      } else if (lastRecorded.current === null) {
-        lastRecorded.current = key;
-      }
-      if (todayKeyRef.current !== null && key === todayKeyRef.current) {
-        setStreak(await recordStreakDay(getSetting, setSetting));
-      }
-      return true;
-    },
-    [getVerse, getSetting, recordVisit, setSetting],
+    }, [getSetting]),
   );
 
   useEffect(() => {
+    // Forward legacy verse links to the reader screen; Today only ever
+    // shows the verse of the day.
+    const ch = params.chapter ? Number(params.chapter) : NaN;
+    const vs = params.verse ? Number(params.verse) : NaN;
+    if (Number.isInteger(ch) && Number.isInteger(vs)) {
+      if (!redirected.current) {
+        redirected.current = true;
+        router.replace({
+          pathname: "/verse/[chapter]/[verse]",
+          params: {
+            chapter: String(ch),
+            verse: String(vs),
+            from: typeof params.from === "string" ? params.from : "link",
+          },
+        });
+      }
+      return (): void => {};
+    }
     let cancelled = false;
     void (async (): Promise<void> => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
-      // Always resolve the verse of the day so the badge is correct even
-      // on deep-link cold starts (widget/notification taps at VOTD).
       const today = await getVerseOfDay();
       if (cancelled) return;
-      if (today) {
-        setTodayKey(`${today.chapter}.${today.verse}`);
-        todayKeyRef.current = `${today.chapter}.${today.verse}`;
-      }
       if (!cancelled) {
         setStreak(await readStreak(getSetting));
         setJourney(await getJourney(getSetting));
       }
-      const ch = params.chapter ? Number(params.chapter) : NaN;
-      const vs = params.verse ? Number(params.verse) : NaN;
-      if (!Number.isInteger(ch) && !Number.isInteger(vs) && initialized.current) {
-        return;
-      }
-      if (Number.isInteger(ch) && Number.isInteger(vs)) {
+      if (today) {
         if (!cancelled) {
-          initialized.current = true;
-          await showVerse(ch, vs, true, typeof params.from === "string" ? params.from : "link");
-        }
-        return;
-      }
-      if (!cancelled) {
-        if (today) {
-          initialized.current = true;
           setError(null);
           setVerse(today);
-          lastRecorded.current = `${today.chapter}.${today.verse}`;
           await recordVisit(today.chapter, today.verse, "today");
           setJourney(await maybeAdvanceJourney(getSetting, setSetting, today.chapter));
           if (!cancelled) {
             setStreak(await recordStreakDay(getSetting, setSetting));
           }
-        } else {
-          setError("Could not load verses from the database.");
         }
+      } else if (!cancelled) {
+        setError("Could not load verses from the database.");
       }
     })();
     return (): void => {
@@ -260,53 +142,6 @@ export default function Home(): React.JSX.Element {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.chapter, params.verse]);
-
-  const step = (dir: 1 | -1): void => {
-    if (!verse) return;
-    void (async (): Promise<void> => {
-      const adj = await getAdjacentVerse(verse.chapter, verse.verse, dir);
-      if (adj === null) {
-        setError("Verse not found.");
-        return;
-      }
-      await showVerse(adj.chapter, adj.verse, true, "browse");
-    })();
-  };
-
-  const shareVerse = (v: Verse): void => {
-    if (sharingRef.current) return;
-    sharingRef.current = true;
-    setSharing(true);
-    void (async (): Promise<void> => {
-      try {
-        if (!(await Sharing.isAvailableAsync())) {
-          throw new Error("no share sheet");
-        }
-        const shot = shotRef.current;
-        if (!shot) {
-          throw new Error("no capture target");
-        }
-        const uri = await shot.capture();
-        await Sharing.shareAsync(uri, {
-          mimeType: "image/png",
-          dialogTitle: "Share verse",
-        });
-        sharingRef.current = false;
-        setSharing(false);
-      } catch (e) {
-        console.log("[today] image share failed, falling back to text", e);
-        try {
-          const text = `${shlokaFor(v, language).replace(/\s+/g, " ").trim()}\n\nChapter ${v.chapter} · Verse ${v.verse} — Daily Gita`;
-          await Share.share({ message: text });
-        } catch (err) {
-          console.log("[today] text share failed", err);
-        } finally {
-          sharingRef.current = false;
-          setSharing(false);
-        }
-      }
-    })();
-  };
 
   const openJourneyChapter = (): void => {
     void (async (): Promise<void> => {
@@ -318,14 +153,22 @@ export default function Home(): React.JSX.Element {
         setError("Could not open that chapter.");
         return;
       }
+      // Count the day even when the opener is today's verse (no
+      // navigation needed then); the reader records nothing itself.
+      // Clear any stale error first so success never leaves one behind.
+      setError(null);
+      setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
       if (verse && v.chapter === verse.chapter && v.verse === verse.verse) {
-        // Already there: the showVerse dedup would skip, so advance here.
-        // Clear any stale error first so success never leaves one behind.
-        setError(null);
-        setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
         return;
       }
-      await showVerse(v.chapter, v.verse, true, "journey");
+      router.push({
+        pathname: "/verse/[chapter]/[verse]",
+        params: {
+          chapter: String(v.chapter),
+          verse: String(v.verse),
+          from: "journey",
+        },
+      });
     })();
   };
 
@@ -348,12 +191,6 @@ export default function Home(): React.JSX.Element {
       ],
     );
   };
-
-  const comingSoon = (name: string): void => {
-    Alert.alert(name, "Arriving in the next update.");
-  };
-
-  const isToday = verse !== null && todayKey !== null && `${verse.chapter}.${verse.verse}` === todayKey;
 
   return (
     <Screen>
@@ -400,107 +237,17 @@ export default function Home(): React.JSX.Element {
           <Eyebrow>
             {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
           </Eyebrow>
-          {isToday ? (
-            <Text
-              className="mb-3 mt-2 uppercase"
-              style={{ color: palette.gold, fontSize: 11, letterSpacing: 3 }}
-            >
-              Verse of the day
-            </Text>
-          ) : null}
-
-          <Card
-            className="mb-4 mt-[18px] gap-0 rounded-[20px] border p-[22px] shadow-none"
-            style={{
-              backgroundColor: palette.card,
-              borderColor: "rgba(183, 186, 0, 0.18)",
-            }}
+          <Text
+            className="mb-3 mt-2 uppercase"
+            style={{ color: palette.gold, fontSize: 11, letterSpacing: 3 }}
           >
-            <Text
-              className="mb-3 uppercase"
-              style={{ color: palette.gold, fontSize: 11, letterSpacing: 2.5 }}
-            >
-              {language === "en"
-                ? "Sanskrit"
-                : language === "hi"
-                  ? "श्लोक"
-                  : "శ్లోకం"}
-            </Text>
-            <Text
-              className="text-center"
-              style={{
-                fontFamily: fonts.shloka,
-                color: palette.ink,
-                fontSize: 22,
-                lineHeight: 36,
-              }}
-            >
-              {shlokaFor(verse, language)}
-            </Text>
-            {language === "en" && verse.engShloka ? (
-              <>
-                <Ornament />
-                <Text
-                  className="text-center italic"
-                  style={{
-                    fontFamily: fonts.shloka,
-                    color: palette.inkDim,
-                    fontSize: 17,
-                    lineHeight: 29,
-                  }}
-                >
-                  {verse.engShloka}
-                </Text>
-              </>
-            ) : null}
-            <Ornament />
-            <Text
-              style={{
-                fontFamily: fonts.shloka,
-                color: palette.ink,
-                fontSize: 17.5,
-                lineHeight: 29,
-              }}
-            >
-              {definitionFor(verse, language)}
-            </Text>
-            {showDict ? (
-              <WordMeanings
-                key={`${verse.chapter}.${verse.verse}.${language}`}
-                entries={dictEntries}
-              />
-            ) : null}
-          </Card>
+            Verse of the day
+          </Text>
+
+          <VerseCard verse={verse} />
           </ViewShot>
 
-          <HStack className="mt-1 gap-2.5">
-            <Pressable
-              className="h-[52px] flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl"
-              style={{ backgroundColor: palette.gold, opacity: sharing ? 0.5 : 1 }}
-              onPress={(): void => shareVerse(verse)}
-              accessibilityLabel={sharing ? "Preparing share image" : "Share this verse"}
-              disabled={sharing}
-            >
-              <Ionicons
-                name="share-outline"
-                size={18}
-                color={palette.bgDeep}
-              />
-              <Text style={{ color: palette.bgDeep, fontSize: 15, fontWeight: "600" }}>
-                {sharing ? "Sharing…" : "Share"}
-              </Text>
-            </Pressable>
-            <Pressable
-              className="h-[52px] flex-1 items-center justify-center rounded-2xl border"
-              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
-              onPress={() => comingSoon("Save")}
-              accessibilityLabel="Save this verse"
-            >
-              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
-                Save
-              </Text>
-            </Pressable>
-          </HStack>
+          <VerseActions verse={verse} shotRef={shotRef} />
 
           <Card
             className="mt-3 flex-row items-center gap-3 rounded-[20px] border p-[18px] shadow-none"
@@ -608,29 +355,6 @@ export default function Home(): React.JSX.Element {
               )}
             </Card>
           )}
-
-          <HStack className="mt-3 gap-2.5">
-            <Pressable
-              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
-              onPress={() => step(-1)}
-              accessibilityLabel="Previous verse"
-            >
-              <Ionicons name="chevron-back" size={20} color={palette.inkFaint} />
-              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
-                Prev
-              </Text>
-            </Pressable>
-            <Pressable
-              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
-              onPress={() => step(1)}
-              accessibilityLabel="Next verse"
-            >
-              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
-                Next
-              </Text>
-              <Ionicons name="chevron-forward" size={20} color={palette.inkFaint} />
-            </Pressable>
-          </HStack>
         </ScrollView>
       )}
     </Screen>

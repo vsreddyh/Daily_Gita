@@ -26,7 +26,7 @@ export default function RootLayout(): React.JSX.Element {
     const vs = Number(record.verse);
     if (Number.isInteger(ch) && Number.isInteger(vs)) {
       router.replace({
-        pathname: "/",
+        pathname: "/verse/[chapter]/[verse]",
         params: { chapter: String(ch), verse: String(vs), from: "notification" },
       });
     }
@@ -92,6 +92,7 @@ export default function RootLayout(): React.JSX.Element {
                 router.push("/TOS") resolves instead of falling back. */}
             <Stack screenOptions={{ headerShown: false }}>
               <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="verse/[chapter]/[verse]" />
               <Stack.Screen name="TOS" />
               <Stack.Screen name="PP" />
               <Stack.Screen name="Feedback" />
