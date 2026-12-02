@@ -93,11 +93,16 @@ export default function Settings(): React.JSX.Element {
   // unreadable settings read would overwrite real progress.
   const [progressLoaded, setProgressLoaded] = useState<boolean>(false);
   const [journeyKnown, setJourneyKnown] = useState<boolean>(false);
+  // A missing streak read leaves the display at its initial 0, which is
+  // only honest when the keys are confirmed absent (fresh install) — an
+  // unreadable streak must not masquerade as "no streak".
+  const [streakKnown, setStreakKnown] = useState<boolean>(false);
 
   const loadProgress = useCallback(async (): Promise<void> => {
     const s = await readStreak(tryGetSetting);
     if (s !== null) {
       setStreak(s);
+      setStreakKnown(true);
     }
     const j = await getJourney(tryGetSetting);
     if (j !== undefined) {
@@ -578,8 +583,16 @@ export default function Settings(): React.JSX.Element {
             className="mb-3.5 ml-1"
             style={{ color: "#F0938A", fontSize: 13.5 }}
           >
-            Couldn&apos;t load your journey — reopen this tab to retry. Starting a
-            journey is disabled until it loads.
+            Couldn&apos;t load your journey — reopen this tab to try again. Starting
+            a journey is disabled until it loads.
+          </Text>
+        ) : null}
+        {progressLoaded && journeyKnown && !streakKnown ? (
+          <Text
+            className="mb-3.5 ml-1"
+            style={{ color: "#F0938A", fontSize: 13.5 }}
+          >
+            Couldn&apos;t load your streak — reopen this tab to try again.
           </Text>
         ) : null}
         <Card

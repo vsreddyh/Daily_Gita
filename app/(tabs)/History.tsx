@@ -381,6 +381,29 @@ export default function History(): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
+          {journey === null && loadFailed.journey ? (
+            <Box
+              className="mb-5 flex-row items-center gap-3 rounded-[20px] border p-[18px]"
+              style={{
+                backgroundColor: "rgba(228, 105, 94, 0.12)",
+                borderColor: "rgba(228, 105, 94, 0.4)",
+              }}
+            >
+              <Ionicons
+                name="alert-circle-outline"
+                size={20}
+                color={palette.danger}
+              />
+              <VStack className="flex-1">
+                <Text style={{ color: "#F0938A", fontSize: 15, fontWeight: "600" }}>
+                  Couldn&apos;t load your journey
+                </Text>
+                <Text style={{ color: palette.inkDim, fontSize: 13.5 }}>
+                  Switch tabs and come back to retry.
+                </Text>
+              </VStack>
+            </Box>
+          ) : null}
           {journey !== null && !journey.finished ? (
             <Pressable
               onPress={journey.done >= journey.day ? undefined : continueJourney}
