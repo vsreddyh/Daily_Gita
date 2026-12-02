@@ -99,6 +99,10 @@ export default function Saved(): React.JSX.Element {
         const ok = await removeSaved(entry.chapter, entry.verse);
         if (!ok) {
           setError(BOOKMARK_ERROR);
+          // The delete failed so the row is still in the DB: stop
+          // filtering it out so the re-read below restores it on screen
+          // instead of hiding it behind a "removed" banner.
+          unsavingRef.current.delete(key);
         }
         const s = await reloadSaved();
         // The flag mirrors the latest reload: a failed re-read keeps the

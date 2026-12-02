@@ -11,13 +11,22 @@ function isoDay(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Strict yyyy-mm-dd check: a stored date that fails it is corrupt, not
- * "a different day" — callers must treat it as unreadable, not lapsed. */
+/** Strict yyyy-mm-dd check: rejects out-of-range parts that the Date
+ * constructor would silently roll over (e.g. month 13, Feb 30), so
+ * corrupt stored dates read as unreadable instead of lapsing or
+ * fabricating progress. */
 function isIsoDay(s: string): boolean {
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m || !m[1] || !m[2] || !m[3]) return false;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return !Number.isNaN(d.getTime());
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = new Date(y, mo - 1, Number(m[3]));
+  return (
+    !Number.isNaN(d.getTime()) &&
+    d.getFullYear() === y &&
+    d.getMonth() === mo - 1 &&
+    d.getDate() === Number(m[3])
+  );
 }
 
 /**

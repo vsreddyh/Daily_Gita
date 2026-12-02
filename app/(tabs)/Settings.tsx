@@ -587,7 +587,7 @@ export default function Settings(): React.JSX.Element {
             a journey is disabled until it loads.
           </Text>
         ) : null}
-        {progressLoaded && journeyKnown && !streakKnown ? (
+        {progressLoaded && !streakKnown ? (
           <Text
             className="mb-3.5 ml-1"
             style={{ color: "#F0938A", fontSize: 13.5 }}

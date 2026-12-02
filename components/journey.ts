@@ -24,8 +24,16 @@ function parseISO(s: string | null): Date | null {
   if (!s) return null;
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m || !m[1] || !m[2] || !m[3]) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime()) ? null : d;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const day = Number(m[3]);
+  // Reject out-of-range parts the Date constructor would silently roll
+  // over (e.g. month 13, Feb 30): corrupt values must read as unreadable,
+  // never as a fabricated journey day.
+  const d = new Date(y, mo - 1, day);
+  if (Number.isNaN(d.getTime())) return null;
+  if (d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== day) return null;
+  return d;
 }
 
 function daysBetween(from: Date, to: Date): number {
