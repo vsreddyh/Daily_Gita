@@ -209,7 +209,7 @@ export function useDB(): {
     getHistory: () => Promise<HistoryEntry[] | null>;
     clearHistory: () => Promise<boolean>;
     isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
-    toggleSaved: (chapter: number, verse: number) => Promise<boolean | null>;
+    addSaved: (chapter: number, verse: number) => Promise<boolean>;
     removeSaved: (chapter: number, verse: number) => Promise<boolean>;
     getSaved: () => Promise<SavedEntry[] | null>;
     getSetting: (key: string) => Promise<string | null>;
@@ -531,36 +531,28 @@ export function useDB(): {
     }
   };
 
-  /** Toggles the bookmark for a verse. Returns the new saved state, or
-   * null on error (callers must keep the old state, not flip it). */
-  const toggleSaved = async (chapter: number, verse: number): Promise<boolean | null> => {
+  /** Inserts a bookmark if missing; never deletes. The add-side twin of
+   * removeSaved: single-direction writes can't resurrect or wrongly
+   * delete on stale reads. Returns false on DB error. */
+  const addSaved = async (chapter: number, verse: number): Promise<boolean> => {
     try {
       await ensureSavedTable();
-      const row = await db.getFirstAsync<{ chapter: string }>(
-        "SELECT chapter FROM saved WHERE chapter = ? AND verse = ?;",
-        [String(chapter), String(verse)],
-      );
-      if (row !== null) {
-        await db.runAsync(
-          "DELETE FROM saved WHERE chapter = ? AND verse = ?;",
-          [String(chapter), String(verse)],
-        );
-        return false;
-      }
       await db.runAsync(
-        "INSERT INTO saved (chapter, verse, saved_at) VALUES (?, ?, ?);",
+        "INSERT OR IGNORE INTO saved (chapter, verse, saved_at) VALUES (?, ?, ?);",
         [String(chapter), String(verse), Date.now()],
       );
       return true;
     } catch (error) {
-      console.error("Error toggling bookmark:", error);
-      return null;
+      console.error("Error adding bookmark:", error);
+      return false;
     }
   };
 
-  /** Removes a bookmark if present; never inserts. Using toggle for
-   * removal could resurrect a row deleted elsewhere. Returns false on
-   * DB error (the row may still exist — callers must surface it). */
+  /** Removes a bookmark if present; never inserts. Paired with
+   * addSaved: single-direction writes converge under any interleaving,
+   * since neither can resurrect a row deleted elsewhere nor delete a
+   * row saved elsewhere. Returns false on DB error (the row may still
+   * exist — callers must surface it). */
   const removeSaved = async (chapter: number, verse: number): Promise<boolean> => {
     try {
       await ensureSavedTable();
@@ -665,7 +657,7 @@ export function useDB(): {
     getHistory,
     clearHistory,
     isSaved,
-    toggleSaved,
+    addSaved,
     removeSaved,
     getSaved,
     getSetting,

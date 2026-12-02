@@ -169,7 +169,7 @@ export function VerseActions({
   shotRef: RefObject<ViewShotRef | null>;
 }): React.JSX.Element {
   const { language } = useLanguage();
-  const { isSaved, toggleSaved } = useDB();
+  const { isSaved, addSaved, removeSaved } = useDB();
   const [sharing, setSharing] = useState<boolean>(false);
   // Ref mirror of `sharing`: state updates need a re-render, so two taps
   // in the same frame would both see false. The ref guards synchronously.
@@ -180,11 +180,16 @@ export function VerseActions({
   // for the on-screen verse, so a first paint never claims "unsaved".
   const [savedState, setSavedState] = useState<{ key: string; value: boolean } | null>(null);
   const shownSaved = savedState !== null && savedState.key === verseKey ? savedState.value : null;
-  // Queued toggles by verse key: rapid taps on the same verse run in
-  // order (two taps = toggle twice = net no-op), while taps on different
-  // verses proceed independently. Chained with (run, run) so one failure
-  // can't stall later taps; entries are pruned on completion.
+  // Queued writes by verse key: taps run in order (two taps = add then
+  // remove = net no-op), while taps on different verses proceed
+  // independently. Chained with (run, run) so one failure can't stall
+  // later taps; entries are pruned on completion.
   const toggleQueueRef = useRef<Map<string, Promise<void>>>(new Map());
+  // Intended end state per verse while ops are queued. Rapid taps
+  // compute intent from this instead of the still-stale badge, so
+  // save→unsave→save sequences converge on the last tap. Cleared when
+  // its op settles; failures fall back to the badge value.
+  const targetRef = useRef<Map<string, boolean>>(new Map());
   // Verse on screen right now. A slow toggle resolving after a Prev/Next
   // must not set state for the new verse (the effect below reloads the
   // correct state for it).
@@ -270,20 +275,41 @@ export function VerseActions({
   };
 
   const toggleSave = (): void => {
-    // Unknown state (first read still in flight): ignore the tap rather
-    // than toggling from a guessed value. The button is disabled then.
-    if (shownSaved === null) return;
     const key = `${verse.chapter}.${verse.verse}`;
+    // Intent comes from the pending target when taps outrun renders,
+    // else the badge. Unknown state (first read still in flight) ignores
+    // the tap rather than acting on a guessed value (button is disabled).
+    const current = targetRef.current.has(key)
+      ? targetRef.current.get(key)
+      : shownSaved;
+    if (current === undefined || current === null) return;
+    const next = !current;
+    targetRef.current.set(key, next);
     const prev = toggleQueueRef.current.get(key) ?? Promise.resolve();
     const run = async (): Promise<void> => {
-      const next = await toggleSaved(verse.chapter, verse.verse);
-      if (next === null) {
+      // Single-direction writes: an add can never delete and a remove
+      // can never resurrect, so cross-tab races converge instead of
+      // flipping the wrong way (e.g. a stale "Saved" tap becomes a
+      // no-op delete, never a re-insert).
+      const ok = next
+        ? await addSaved(verse.chapter, verse.verse)
+        : await removeSaved(verse.chapter, verse.verse);
+      // A newer tap supersedes this one and will set the final state;
+      // otherwise this op owns the outcome below.
+      const superseded = targetRef.current.get(key) !== next;
+      // Only the latest intent clears the tracker, so taps that outrun
+      // renders keep flip-flopping correctly. A failed op clears it too:
+      // the badge never moved, so the next tap recomputes from truth.
+      if (!superseded || !ok) {
+        targetRef.current.delete(key);
+      }
+      if (!ok) {
         Alert.alert("Bookmark", "Couldn't update the bookmark. Please try again.");
         return;
       }
       // A verse change since the tap means the effect above owns the
       // current verse's state.
-      if (liveKeyRef.current === key) {
+      if (!superseded && liveKeyRef.current === key) {
         toggleGenRef.current.set(key, (toggleGenRef.current.get(key) ?? 0) + 1);
         setSavedState({ key, value: next });
       }
