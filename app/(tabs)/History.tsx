@@ -176,6 +176,11 @@ export default function History(): React.JSX.Element {
           const ok = await clearHistory();
           if (!ok) {
             setError(CLEAR_ERROR);
+          } else {
+            // The delete is confirmed: drop the rows now instead of
+            // waiting on the reload below, which may itself fail and
+            // wrongly resurrect them via the keep-old rule.
+            setEntries([]);
           }
           await load();
         },

@@ -36,7 +36,7 @@ export default function Home(): React.JSX.Element {
     verse?: string;
     from?: string;
   }>();
-  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting, tryGetSetting } =
+  const { getVerse, getAdjacentVerse, getVerseOfDay, getVerseForDate, recordVisit, getSetting, setSetting, tryGetSetting, trySetSetting } =
     useDB();
   const { language } = useLanguage();
 
@@ -96,18 +96,18 @@ export default function Home(): React.JSX.Element {
       if (today) {
         setTodayKey(`${today.chapter}.${today.verse}`);
         if (`${today.chapter}.${today.verse}` === key) {
-          await recordStreakDay(tryGetSetting, setSetting);
+          await recordStreakDay(tryGetSetting, trySetSetting);
         }
       }
       // Journey days are counted only once the chapter opener is actually
       // on screen — a failed display must not consume the day, so retrying
       // Continue re-resolves the same chapter instead of skipping it.
       if (source === "journey") {
-        await maybeAdvanceJourney(tryGetSetting, setSetting, v.chapter);
+        await maybeAdvanceJourney(tryGetSetting, trySetSetting, v.chapter);
       }
       return true;
     },
-    [getVerse, getVerseOfDay, recordVisit, setSetting, tryGetSetting],
+    [getVerse, getVerseOfDay, recordVisit, setSetting, tryGetSetting, trySetSetting],
   );
 
   useFocusEffect(

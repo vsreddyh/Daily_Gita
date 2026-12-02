@@ -20,7 +20,7 @@ function isoDay(d: Date): string {
  */
 export async function recordStreakDay(
   getSetting: (key: string) => Promise<SettingResult>,
-  setSetting: (key: string, value: string) => Promise<void>,
+  setSetting: (key: string, value: string) => Promise<boolean>,
 ): Promise<number | null> {
   const now = new Date();
   const today = isoDay(now);
@@ -31,9 +31,9 @@ export async function recordStreakDay(
     // date is a partial read — never overwrite it.
     const count = await getSetting("streak_count");
     if (!count.ok || count.value !== null) return null;
-    await setSetting("streak_count", "1");
-    await setSetting("streak_last", today);
-    return 1;
+    const wroteCount = await setSetting("streak_count", "1");
+    const wroteLast = await setSetting("streak_last", today);
+    return wroteCount && wroteLast ? 1 : null;
   }
   if (last.value === today) {
     // Already recorded today; a missing count must not zero the display.
@@ -46,14 +46,14 @@ export async function recordStreakDay(
     const count = await getSetting("streak_count");
     if (!count.ok || count.value === null) return null;
     const next = (Number(count.value) || 0) + 1;
-    await setSetting("streak_count", String(next));
-    await setSetting("streak_last", today);
-    return next;
+    const wroteCount = await setSetting("streak_count", String(next));
+    const wroteLast = await setSetting("streak_last", today);
+    return wroteCount && wroteLast ? next : null;
   }
   // Lapsed: reset to 1 regardless of the old count.
-  await setSetting("streak_count", "1");
-  await setSetting("streak_last", today);
-  return 1;
+  const wroteCount = await setSetting("streak_count", "1");
+  const wroteLast = await setSetting("streak_last", today);
+  return wroteCount && wroteLast ? 1 : null;
 }
 
 /** Current streak, or 0 when it has lapsed (last open was before
