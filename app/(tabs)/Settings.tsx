@@ -85,6 +85,7 @@ export default function Settings(): React.JSX.Element {
 
   const [streak, setStreak] = useState<number>(0);
   const [journey, setJourney] = useState<JourneyState | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const loadProgress = useCallback(async (): Promise<void> => {
     setStreak(await readStreak(getSetting));
@@ -102,8 +103,11 @@ export default function Settings(): React.JSX.Element {
       if (!journey || journey.finished) {
         return;
       }
+      setError(null);
+      // Validate first: a missing opener must not consume the day.
       const v = await getChapterOpener(journey.chapter);
       if (!v) {
+        setError(`Could not open Chapter ${journey.chapter}.`);
         return;
       }
       // Count the day before navigating; the verse screen records
@@ -512,6 +516,27 @@ export default function Settings(): React.JSX.Element {
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
       >
+        {error !== null ? (
+          <HStack
+            className="mb-3 items-center gap-2 rounded-xl border p-3"
+            style={{
+              backgroundColor: "rgba(228, 105, 94, 0.12)",
+              borderColor: "rgba(228, 105, 94, 0.4)",
+            }}
+          >
+            <Ionicons
+              name="alert-circle-outline"
+              size={16}
+              color={palette.danger}
+            />
+            <Text style={{ flex: 1, color: "#F0938A", fontSize: 14 }}>
+              {error}
+            </Text>
+            <Pressable onPress={(): void => setError(null)} hitSlop={10}>
+              <Ionicons name="close" size={18} color={palette.inkFaint} />
+            </Pressable>
+          </HStack>
+        ) : null}
         <Text
           className="mb-1 ml-1"
           style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}

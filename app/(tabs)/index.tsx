@@ -5,7 +5,7 @@ import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
 import { Pressable } from "../../components/gluestack/pressable";
 import { Spinner } from "../../components/gluestack/spinner";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import ViewShot, { type ViewShotRef } from "react-native-view-shot";
 import { LAST_VERSE_DATE_KEY, LAST_VERSE_KEY, useDB, type Verse } from "../../components/SQLite";
@@ -47,6 +47,11 @@ export default function Home(): React.JSX.Element {
   // Set once the first load finishes; the focus refresh below must not
   // fire before that or it would double-load on mount.
   const initialized = useRef(false);
+  const router = useRouter();
+  // Mirrors the displayed verse: guards the default path (never clobber
+  // an on-screen verse) and bad-link fallback (only fresh starts fall
+  // back; in-session taps keep the current verse).
+  const verseRef = useRef<Verse | null>(null);
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
   useEffect((): void => {
@@ -71,6 +76,7 @@ export default function Home(): React.JSX.Element {
       }
       setError(null);
       setVerse(v);
+      verseRef.current = v;
       const key = `${v.chapter}.${v.verse}`;
       // Automatic displays (cold-start default, midnight rollover) don't
       // create history entries, or Clear History could never stick.
@@ -105,7 +111,9 @@ export default function Home(): React.JSX.Element {
           getSetting(LAST_VERSE_DATE_KEY),
           getVerseOfDay(),
         ]);
-        if (today && lastDate !== new Date().toDateString()) {
+        // A null read date means history was explicitly cleared — don't
+        // yank the on-screen verse in that case, only on a new day.
+        if (today && lastDate !== null && lastDate !== new Date().toDateString()) {
           await show(today.chapter, today.verse, "today", false);
         }
       })();
@@ -117,7 +125,14 @@ export default function Home(): React.JSX.Element {
     let cancelled = false;
     void (async (): Promise<void> => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
-      const showDefault = async (): Promise<void> => {
+      const showDefault = async (reassertError: boolean): Promise<void> => {
+        // Never clobber an on-screen verse: after consumed params are
+        // cleared the effect re-runs param-less, and that re-run must be
+        // a no-op. Fresh starts (nothing displayed) always load.
+        if (verseRef.current !== null) {
+          initialized.current = true;
+          return;
+        }
         // Last-read is only current if read today; a new day (or a fresh
         // install) surfaces the verse of the day instead. Automatic
         // displays don't record history entries.
@@ -139,25 +154,37 @@ export default function Home(): React.JSX.Element {
           await show(today.chapter, today.verse, "today", false);
         } else if (!cancelled) {
           setVerse(null);
+          verseRef.current = null;
           setError("Could not load verses from the database.");
+        }
+        // A bad link falls back to content above; re-assert its error so
+        // testing a bad widget/notification number doesn't look like success.
+        if (reassertError && !cancelled) {
+          setError("Verse not found.");
         }
         initialized.current = true;
       };
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
-        if (await show(ch, vs, typeof params.from === "string" ? params.from : "link")) {
-          initialized.current = true;
-          return;
+        const ok = await show(ch, vs, typeof params.from === "string" ? params.from : "link");
+        if (ok && !cancelled) {
+          // Consume the link so Prev/Next, the Today button, and any
+          // remount can't snap back to it. verseRef is already set, so
+          // the clearing re-run hits the default-path guard below.
+          router.setParams({ chapter: undefined, verse: undefined, from: undefined });
         }
-        // Bad link: fall back to last-read/VOTD instead of a dead screen.
-        if (!cancelled) {
-          await showDefault();
+        initialized.current = true;
+        if (!ok && !cancelled && verseRef.current === null) {
+          // Fresh-start bad link: fall back to content but keep the error
+          // so a bad widget/notification number doesn't look like success.
+          // In-session taps keep the current verse (set by show) instead.
+          await showDefault(true);
         }
         return;
       }
       if (!cancelled) {
-        await showDefault();
+        await showDefault(false);
       }
     })();
     return (): void => {
@@ -166,7 +193,7 @@ export default function Home(): React.JSX.Element {
     // show/recordVisit/getSetting/setSetting/getVerseForDate/getVerseOfDay
     // close over the stable sqlite context; only route params retrigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.chapter, params.verse, params.from]);
+  }, [params.chapter, params.verse, params.from, router]);
 
   const openToday = (): void => {
     void (async (): Promise<void> => {
