@@ -198,9 +198,10 @@ export default function History(): React.JSX.Element {
       prev === BOOKMARK_ERROR ? null : prev,
     );
     // Optimistic: the row vanishes instantly. The queued op deletes, then
-    // reloadSaved reconciles — a failed delete surfaces an error and the
-    // reload restores the row; a failed reload keeps the optimistic state
-    // until the next focus reload.
+    // reloadSaved reconciles — a failed delete restores the row via the
+    // reload, or re-adds it explicitly below when the reload also fails;
+    // a failed reload after a successful delete keeps the (correct)
+    // optimistic state until the next focus reload.
     setSaved((prev: SavedEntry[]): SavedEntry[] =>
       prev.filter((e: SavedEntry): boolean => `${e.chapter}.${e.verse}` !== key),
     );

@@ -93,13 +93,11 @@ export default function Settings(): React.JSX.Element {
   // unreadable settings read would overwrite real progress.
   const [progressLoaded, setProgressLoaded] = useState<boolean>(false);
   const [journeyKnown, setJourneyKnown] = useState<boolean>(false);
-  const [streakKnown, setStreakKnown] = useState<boolean>(false);
 
   const loadProgress = useCallback(async (): Promise<void> => {
     const s = await readStreak(tryGetSetting);
     if (s !== null) {
       setStreak(s);
-      setStreakKnown(true);
     }
     const j = await getJourney(tryGetSetting);
     if (j !== undefined) {
@@ -575,12 +573,12 @@ export default function Settings(): React.JSX.Element {
         >
           Your streak and 18-day journey live here.
         </Text>
-        {progressLoaded && (!journeyKnown || !streakKnown) ? (
+        {progressLoaded && !journeyKnown ? (
           <Text
             className="mb-3.5 ml-1"
             style={{ color: "#F0938A", fontSize: 13.5 }}
           >
-            Couldn&apos;t load your progress — reopen this tab to retry. Starting a
+            Couldn&apos;t load your journey — reopen this tab to retry. Starting a
             journey is disabled until it loads.
           </Text>
         ) : null}

@@ -11,6 +11,15 @@ function isoDay(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Strict yyyy-mm-dd check: a stored date that fails it is corrupt, not
+ * "a different day" — callers must treat it as unreadable, not lapsed. */
+function isIsoDay(s: string): boolean {
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m || !m[1] || !m[2] || !m[3]) return false;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return !Number.isNaN(d.getTime());
+}
+
 /**
  * Record opening the verse of the day. Idempotent within a day: opening
  * twice does not double-count. A missed day resets the count to 1.
@@ -25,27 +34,36 @@ export async function recordStreakDay(
   const now = new Date();
   const today = isoDay(now);
   const last = await getSetting("streak_last");
-  if (!last.ok) return null;
-  if (last.value === null) {
-    // Fresh install (no keys yet) starts at 1; a stored count with no
-    // date is a partial read — never overwrite it.
-    const count = await getSetting("streak_count");
-    if (!count.ok || count.value !== null) return null;
-    const wroteCount = await setSetting("streak_count", "1");
-    const wroteLast = await setSetting("streak_last", today);
-    return wroteCount && wroteLast ? 1 : null;
+  if (!last.ok || last.value === null) {
+    // No readable date: fresh installs (no stored count either) start at
+    // 1, anything else is unreadable — never overwrite it.
+    if (last.ok) {
+      const count = await getSetting("streak_count");
+      if (count.ok && count.value === null) {
+        const wroteCount = await setSetting("streak_count", "1");
+        const wroteLast = await setSetting("streak_last", today);
+        return wroteCount && wroteLast ? 1 : null;
+      }
+    }
+    return null;
   }
+  if (!isIsoDay(last.value)) return null;
   if (last.value === today) {
-    // Already recorded today; a missing count must not zero the display.
+    // Already recorded today; a missing or corrupt count must not zero
+    // the display.
     const count = await getSetting("streak_count");
-    return !count.ok || count.value === null ? null : Number(count.value) || 0;
+    if (!count.ok || count.value === null) return null;
+    const n = Number(count.value);
+    return Number.isNaN(n) ? null : n;
   }
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
   if (last.value === isoDay(yesterday)) {
     const count = await getSetting("streak_count");
     if (!count.ok || count.value === null) return null;
-    const next = (Number(count.value) || 0) + 1;
+    const prev = Number(count.value);
+    if (Number.isNaN(prev)) return null;
+    const next = prev + 1;
     const wroteCount = await setSetting("streak_count", String(next));
     const wroteLast = await setSetting("streak_last", today);
     return wroteCount && wroteLast ? next : null;
@@ -74,7 +92,9 @@ export async function readStreak(
   }
   const count = await getSetting("streak_count");
   if (!count.ok || count.value === null) return null;
-  const n = Number(count.value) || 0;
+  const n = Number(count.value);
+  if (Number.isNaN(n)) return null;
+  if (!isIsoDay(last.value)) return null;
   if (last.value === isoDay(now)) return n;
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);

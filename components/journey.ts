@@ -68,7 +68,10 @@ export async function getJourney(
   }
   const doneRes = await getSetting("journey_done");
   if (!doneRes.ok || doneRes.value === null) return undefined;
-  const done = Number(doneRes.value) || 0;
+  const done = Number(doneRes.value);
+  // Present-but-corrupt counts are unreadable, not zero — fabricating
+  // Day 1 progress from them would overwrite real progress downstream.
+  if (Number.isNaN(done)) return undefined;
   const day = Math.min(JOURNEY_DAYS, Math.max(1, daysBetween(start, new Date()) + 1));
   if (done >= JOURNEY_DAYS) {
     return { day: JOURNEY_DAYS, chapter: JOURNEY_DAYS, done, total: JOURNEY_DAYS, finished: true };
@@ -110,7 +113,10 @@ export async function maybeAdvanceJourney(
   chapter: number,
 ): Promise<AdvanceOutcome> {
   const j = await getJourney(getSetting);
-  if (!j || j.finished) return { journey: j, failed: false };
+  // No journey (or a finished one) is not a failure — only unreadable
+  // state is.
+  if (j === undefined) return { journey: j, failed: true };
+  if (j === null || j.finished) return { journey: j, failed: false };
   // An unreadable last-advance date means unknown, not "not today":
   // never advance on uncertainty (fresh journeys always write "").
   const lastAdvance = await getSetting("journey_last");
