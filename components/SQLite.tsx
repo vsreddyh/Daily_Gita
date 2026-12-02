@@ -205,7 +205,7 @@ export function useDB(): {
     getVerseForDate: (date: Date) => Promise<Verse | null>;
     getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
     getChapterOpener: (chapter: number) => Promise<Verse | null>;
-    recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
+    recordVisit: (chapter: number, verse: number, source?: string) => Promise<boolean>;
     getHistory: () => Promise<HistoryEntry[] | null>;
     clearHistory: () => Promise<boolean>;
     isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
@@ -369,25 +369,30 @@ export function useDB(): {
 
   /** Deterministic verse for a given calendar date, over all 701 rows. */
   const getVerseForDate = async (date: Date): Promise<Verse | null> => {
-    const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-      "SELECT chapter, verse FROM verses ORDER BY rowid;",
-    );
-    if (rows.length === 0) return null;
-    // Calendar day-of-year (Jan 1 = 1), computed from month/day parts so
-    // DST transitions can't shift it. Matches the widget's
-    // Calendar.DAY_OF_YEAR mapping exactly; millis/86400000 division
-    // lags by one after spring-forward in DST zones.
-    const y = date.getFullYear();
-    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
-    const monthDays = [
-      31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
-    ];
-    let dayOfYear = date.getDate();
-    for (let m = 0; m < date.getMonth(); m++) dayOfYear += monthDays[m] ?? 0;
-    const idx =
-      ((dayOfYear % rows.length) + rows.length) % rows.length;
-    const pick = rows[idx];
-    return getVerse(Number(pick.chapter), Number(pick.verse));
+    try {
+      const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+        "SELECT chapter, verse FROM verses ORDER BY rowid;",
+      );
+      if (rows.length === 0) return null;
+      // Calendar day-of-year (Jan 1 = 1), computed from month/day parts so
+      // DST transitions can't shift it. Matches the widget's
+      // Calendar.DAY_OF_YEAR mapping exactly; millis/86400000 division
+      // lags by one after spring-forward in DST zones.
+      const y = date.getFullYear();
+      const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+      const monthDays = [
+        31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+      ];
+      let dayOfYear = date.getDate();
+      for (let m = 0; m < date.getMonth(); m++) dayOfYear += monthDays[m] ?? 0;
+      const idx =
+        ((dayOfYear % rows.length) + rows.length) % rows.length;
+      const pick = rows[idx];
+      return getVerse(Number(pick.chapter), Number(pick.verse));
+    } catch (error) {
+      console.error("Error fetching verse for date:", error);
+      return null;
+    }
   };
 
   /** Deterministic verse of the day: day-of-year mapped onto the verse list. */
@@ -431,7 +436,9 @@ export function useDB(): {
     }
   };
 
-  const recordVisit = async (chapter: number, verse: number, source?: string): Promise<void> => {
+  /** Records a visit unless it duplicates the newest row. Returns false
+   * on DB failure so callers can say so instead of implying it landed. */
+  const recordVisit = async (chapter: number, verse: number, source?: string): Promise<boolean> => {
     try {
       await ensureHistorySchema();
       const last = await db.getFirstAsync<{ chapter: string; verse: string }>(
@@ -442,7 +449,7 @@ export function useDB(): {
         Number(last.chapter) === chapter &&
         Number(last.verse) === verse
       ) {
-        return;
+        return true;
       }
       const { date, time } = todayStrings();
       await db.runAsync(
@@ -453,8 +460,10 @@ export function useDB(): {
       await db.runAsync(
         "DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 2000);",
       );
+      return true;
     } catch (error) {
       console.error("Error recording history:", error);
+      return false;
     }
   };
 

@@ -97,25 +97,32 @@ export async function startJourney(
  * binge-reading several chapters in one day never counts more than the
  * day's single chapter. Idempotent and monotonic.
  */
+export interface AdvanceOutcome {
+  /** The journey after the attempt (null = none, undefined = unreadable). */
+  journey: JourneyState | null | undefined;
+  /** True only when an advance was attempted but did not land. */
+  failed: boolean;
+}
+
 export async function maybeAdvanceJourney(
   getSetting: (key: string) => Promise<SettingResult>,
   setSetting: (key: string, value: string) => Promise<boolean>,
   chapter: number,
-): Promise<JourneyState | null | undefined> {
+): Promise<AdvanceOutcome> {
   const j = await getJourney(getSetting);
-  if (!j || j.finished) return j;
+  if (!j || j.finished) return { journey: j, failed: false };
   // An unreadable last-advance date means unknown, not "not today":
   // never advance on uncertainty (fresh journeys always write "").
   const lastAdvance = await getSetting("journey_last");
-  if (!lastAdvance.ok) return undefined;
+  if (!lastAdvance.ok) return { journey: j, failed: false };
   if (chapter === j.done + 1 && lastAdvance.value !== isoDay(new Date())) {
     const done = j.done + 1;
     const wroteDone = await setSetting("journey_done", String(done));
     const wroteLast = await setSetting("journey_last", isoDay(new Date()));
-    // A failed write advances nothing — callers must surface the null
-    // instead of treating the day as counted.
-    if (!wroteDone || !wroteLast) return null;
-    return { ...j, done, chapter: Math.min(done + 1, JOURNEY_DAYS), finished: done >= JOURNEY_DAYS };
+    // A failed write advances nothing — failed is set so callers surface
+    // it instead of treating the day as counted.
+    if (!wroteDone || !wroteLast) return { journey: j, failed: true };
+    return { journey: { ...j, done, chapter: Math.min(done + 1, JOURNEY_DAYS), finished: done >= JOURNEY_DAYS }, failed: false };
   }
-  return j;
+  return { journey: j, failed: false };
 }

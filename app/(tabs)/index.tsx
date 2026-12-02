@@ -80,14 +80,19 @@ export default function Home(): React.JSX.Element {
       setVerse(v);
       verseRef.current = v;
       const key = `${v.chapter}.${v.verse}`;
+      // Progress write failures accumulate instead of overwriting each
+      // other, so a combined failure still shows every message.
+      const progressErrors: string[] = [];
       // Automatic displays (cold-start default, midnight rollover) don't
       // create history entries, or Clear History could never stick.
+      // A failed visit write is surfaced below like the other progress
+      // writes instead of implying it landed.
       if (record) {
-        await recordVisit(v.chapter, v.verse, source);
+        const visitOk = await recordVisit(v.chapter, v.verse, source);
+        if (!visitOk) {
+          progressErrors.push("Couldn't record this visit. Reopen this verse to try again.");
+        }
       }
-      // Progress write failures accumulate instead of overwriting each
-      // other, so a combined VOTD + journey failure still shows both.
-      const progressErrors: string[] = [];
       // Skip persisting when the stored last-read couldn't be read: a
       // VOTD fallback must never overwrite a verse it never saw. A
       // failed write is surfaced like the streak/journey paths below.
@@ -114,11 +119,11 @@ export default function Home(): React.JSX.Element {
       // Journey days are counted only once the chapter opener is actually
       // on screen — a failed display must not consume the day, so retrying
       // Continue re-resolves the same chapter instead of skipping it.
-      // A null advance (unreadable state or failed write) is surfaced
-      // instead of letting the day silently lapse.
+      // Only a failed write attempt errors: no journey (or nothing due)
+      // is not a failure.
       if (source === "journey") {
         const advanced = await maybeAdvanceJourney(tryGetSetting, trySetSetting, v.chapter);
-        if (advanced === null || advanced === undefined) {
+        if (advanced.failed) {
           progressErrors.push("Couldn't advance your journey. Reopen this chapter to try again.");
         }
       }
