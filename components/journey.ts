@@ -106,15 +106,15 @@ export async function maybeAdvanceJourney(
   if (!j || j.finished) return j;
   // An unreadable last-advance date means unknown, not "not today":
   // never advance on uncertainty (fresh journeys always write "").
-  // A failed write likewise advances nothing — callers must not treat
-  // the return as proof unless it reflects the new count.
   const lastAdvance = await getSetting("journey_last");
-  if (!lastAdvance.ok) return j;
+  if (!lastAdvance.ok) return undefined;
   if (chapter === j.done + 1 && lastAdvance.value !== isoDay(new Date())) {
     const done = j.done + 1;
     const wroteDone = await setSetting("journey_done", String(done));
     const wroteLast = await setSetting("journey_last", isoDay(new Date()));
-    if (!wroteDone || !wroteLast) return j;
+    // A failed write advances nothing — callers must surface the null
+    // instead of treating the day as counted.
+    if (!wroteDone || !wroteLast) return null;
     return { ...j, done, chapter: Math.min(done + 1, JOURNEY_DAYS), finished: done >= JOURNEY_DAYS };
   }
   return j;

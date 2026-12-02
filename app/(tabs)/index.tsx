@@ -91,19 +91,29 @@ export default function Home(): React.JSX.Element {
         await setSetting(LAST_VERSE_KEY, key);
         await setSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
       }
-      // Opening the verse of the day keeps the streak alive.
+      // Opening the verse of the day keeps the streak alive. A null
+      // result means the count couldn't be verified or written — say so
+      // instead of letting the day silently lapse.
       const today = await getVerseOfDay();
       if (today) {
         setTodayKey(`${today.chapter}.${today.verse}`);
         if (`${today.chapter}.${today.verse}` === key) {
-          await recordStreakDay(tryGetSetting, trySetSetting);
+          const recorded = await recordStreakDay(tryGetSetting, trySetSetting);
+          if (recorded === null) {
+            setError("Couldn't record today's streak. Reopen this verse to try again.");
+          }
         }
       }
       // Journey days are counted only once the chapter opener is actually
       // on screen — a failed display must not consume the day, so retrying
       // Continue re-resolves the same chapter instead of skipping it.
+      // A null advance (unreadable state or failed write) is surfaced
+      // instead of letting the day silently lapse.
       if (source === "journey") {
-        await maybeAdvanceJourney(tryGetSetting, trySetSetting, v.chapter);
+        const advanced = await maybeAdvanceJourney(tryGetSetting, trySetSetting, v.chapter);
+        if (advanced === null || advanced === undefined) {
+          setError("Couldn't advance your journey. Reopen this chapter to try again.");
+        }
       }
       return true;
     },
