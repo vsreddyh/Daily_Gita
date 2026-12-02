@@ -17,10 +17,6 @@ import { Eyebrow, Screen, TopBar } from "../../components/ui";
 import { palette } from "../../components/theme";
 import { VerseActions, VerseCard } from "../../components/VerseCard";
 
-/** The only verse screen: plain cold start reopens the last-read verse
- * (verse of the day on fresh installs, or when the last read was another
- * day); params from search, history, notifications or the widget open
- * that verse instead. */
 function todayLine(): string {
   return new Date().toLocaleDateString("en-GB", {
     weekday: "long",
@@ -45,6 +41,8 @@ export default function Home(): React.JSX.Element {
 
   const [verse, setVerse] = useState<Verse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Verse of the day as "chapter.verse", for the Today affordance below.
+  const [todayKey, setTodayKey] = useState<string | null>(null);
   const shotRef = useRef<ViewShotRef | null>(null);
   // Set once the first load finishes; the focus refresh below must not
   // fire before that or it would double-load on mount.
@@ -58,7 +56,12 @@ export default function Home(): React.JSX.Element {
   }, [verse, language]);
 
   const show = useCallback(
-    async (chapter: number, verseNum: number, source: string): Promise<boolean> => {
+    async (
+      chapter: number,
+      verseNum: number,
+      source: string,
+      record: boolean = true,
+    ): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
         // Keep the last good verse on screen so a bad link never bricks
@@ -69,13 +72,20 @@ export default function Home(): React.JSX.Element {
       setError(null);
       setVerse(v);
       const key = `${v.chapter}.${v.verse}`;
-      await recordVisit(v.chapter, v.verse, source);
+      // Automatic displays (cold-start default, midnight rollover) don't
+      // create history entries, or Clear History could never stick.
+      if (record) {
+        await recordVisit(v.chapter, v.verse, source);
+      }
       await setSetting(LAST_VERSE_KEY, key);
       await setSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
       // Opening the verse of the day keeps the streak alive.
       const today = await getVerseOfDay();
-      if (today && `${today.chapter}.${today.verse}` === key) {
-        await recordStreakDay(getSetting, setSetting);
+      if (today) {
+        setTodayKey(`${today.chapter}.${today.verse}`);
+        if (`${today.chapter}.${today.verse}` === key) {
+          await recordStreakDay(getSetting, setSetting);
+        }
       }
       return true;
     },
@@ -86,8 +96,9 @@ export default function Home(): React.JSX.Element {
     useCallback((): (() => void) => {
       // Tabs stay mounted: an app left open across midnight would keep
       // yesterday's verse under today's date. Roll forward to the verse
-      // of the day, but only when the displayed verse is from another
-      // day — same-day browsing is left alone.
+      // of the day, but only when nothing was read today
+      // (LAST_VERSE_DATE_KEY tracks the read date, not the verse's date)
+      // — same-day browsing is left alone.
       void (async (): Promise<void> => {
         if (!initialized.current) return;
         const [lastDate, today] = await Promise.all([
@@ -95,7 +106,7 @@ export default function Home(): React.JSX.Element {
           getVerseOfDay(),
         ]);
         if (today && lastDate !== new Date().toDateString()) {
-          await show(today.chapter, today.verse, "today");
+          await show(today.chapter, today.verse, "today", false);
         }
       })();
       return (): void => {};
@@ -108,7 +119,8 @@ export default function Home(): React.JSX.Element {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
       const showDefault = async (): Promise<void> => {
         // Last-read is only current if read today; a new day (or a fresh
-        // install) surfaces the verse of the day instead.
+        // install) surfaces the verse of the day instead. Automatic
+        // displays don't record history entries.
         const [lastRaw, lastDate, today] = await Promise.all([
           getSetting(LAST_VERSE_KEY),
           getSetting(LAST_VERSE_DATE_KEY),
@@ -117,14 +129,14 @@ export default function Home(): React.JSX.Element {
         if (cancelled) return;
         const m = typeof lastRaw === "string" ? lastRaw.match(/^(\d+)\.(\d+)$/) : null;
         if (m && m[1] && m[2] && lastDate === new Date().toDateString()) {
-          if (await show(Number(m[1]), Number(m[2]), "history")) {
+          if (await show(Number(m[1]), Number(m[2]), "history", false)) {
             initialized.current = true;
             return;
           }
           if (cancelled) return;
         }
         if (today) {
-          await show(today.chapter, today.verse, "today");
+          await show(today.chapter, today.verse, "today", false);
         } else if (!cancelled) {
           setVerse(null);
           setError("Could not load verses from the database.");
@@ -151,7 +163,21 @@ export default function Home(): React.JSX.Element {
     return (): void => {
       cancelled = true;
     };
-  }, [params.chapter, params.verse, params.from, show, getSetting, setSetting, getVerseForDate, getVerseOfDay]);
+    // show/recordVisit/getSetting/setSetting/getVerseForDate/getVerseOfDay
+    // close over the stable sqlite context; only route params retrigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.chapter, params.verse, params.from]);
+
+  const openToday = (): void => {
+    void (async (): Promise<void> => {
+      const today = await getVerseOfDay();
+      if (today) {
+        await show(today.chapter, today.verse, "today");
+      } else {
+        setError("Could not load verses from the database.");
+      }
+    })();
+  };
 
   const step = (dir: 1 | -1): void => {
     if (!verse) return;
@@ -165,9 +191,31 @@ export default function Home(): React.JSX.Element {
     })();
   };
 
+  // In-app path back to the verse of the day after browsing away from it.
+  const showTodayButton =
+    verse !== null &&
+    todayKey !== null &&
+    `${verse.chapter}.${verse.verse}` !== todayKey;
+
   return (
     <Screen>
-      <TopBar title="Daily Gita" />
+      <TopBar
+        title="Daily Gita"
+        right={
+          showTodayButton ? (
+            <Pressable
+              onPress={openToday}
+              accessibilityRole="button"
+              accessibilityLabel="Open today's verse"
+              hitSlop={10}
+            >
+              <Text style={{ color: palette.gold, fontSize: 14, fontWeight: "600" }}>
+                Today
+              </Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
 
       {error ? (
         <HStack

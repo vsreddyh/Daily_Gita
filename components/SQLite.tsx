@@ -113,7 +113,7 @@ export interface HistoryEntry {
   time: string;
   chapter: number;
   verse: number;
-  /** Where the visit came from: today|browse|jump|search|link|notification|widget. */
+  /** Where the visit came from: today|browse|jump|search|link|notification|widget|history|journey. */
   source: string | null;
 }
 

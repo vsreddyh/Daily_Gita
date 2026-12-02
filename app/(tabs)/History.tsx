@@ -65,8 +65,8 @@ export default function History(): React.JSX.Element {
     source: string = "history",
   ): void => {
     setError(null);
-    // Replace, not push: Home is the single verse screen, so stacking it
-    // would make Back walk verse history instead of returning here.
+    // Replace, not push: Home is the single verse screen, so pushing
+    // would stack Home-on-Home and Back would walk verse history.
     router.replace({
       pathname: "/",
       params: { chapter: String(entry.chapter), verse: String(entry.verse), from: source },
