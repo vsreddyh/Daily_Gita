@@ -44,17 +44,23 @@ function isYesterday(date: string): boolean {
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory, getSetting, getChapterOpener, getSaved, toggleSaved } = useDB();
+  const { getHistory, clearHistory, getSetting, getChapterOpener, getSaved, removeSaved } = useDB();
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // Serializes rapid unsave taps so a double-tap can't re-save.
-  const unsavingRef = useRef<boolean>(false);
+  // In-flight unsaves by verse key: same-row double-taps collapse into
+  // one, while taps on different rows proceed independently.
+  const unsavingRef = useRef<Set<string>>(new Set());
 
   const load = useCallback(async (): Promise<void> => {
     setEntries(await getHistory());
-    setSaved(await getSaved());
+    // A null read (DB error) keeps the old list instead of rendering
+    // an empty section / "No verses yet".
+    const s = await getSaved();
+    if (s !== null) {
+      setSaved(s);
+    }
     setJourney(await getJourney(getSetting));
   }, [getHistory, getSaved, getSetting]);
 
@@ -108,14 +114,20 @@ export default function History(): React.JSX.Element {
   };
 
   const unsave = (entry: SavedEntry): void => {
-    if (unsavingRef.current) return;
-    unsavingRef.current = true;
+    const key = `${entry.chapter}.${entry.verse}`;
+    if (unsavingRef.current.has(key)) return;
+    unsavingRef.current.add(key);
     void (async (): Promise<void> => {
       try {
-        await toggleSaved(entry.chapter, entry.verse);
-        setSaved(await getSaved());
+        // Delete-only: a toggle here could resurrect a row deleted
+        // elsewhere instead of removing it.
+        await removeSaved(entry.chapter, entry.verse);
+        const s = await getSaved();
+        if (s !== null) {
+          setSaved(s);
+        }
       } finally {
-        unsavingRef.current = false;
+        unsavingRef.current.delete(key);
       }
     })();
   };

@@ -174,15 +174,22 @@ export function VerseActions({
   // in the same frame would both see false. The ref guards synchronously.
   const sharingRef = useRef<boolean>(false);
   const [saved, setSaved] = useState<boolean>(false);
-  // Serializes rapid taps so a double-tap can't toggle twice.
-  const savingRef = useRef<boolean>(false);
+  // In-flight toggles by verse key: same-verse double-taps collapse into
+  // one, while taps on different verses proceed independently.
+  const savingRef = useRef<Set<string>>(new Set());
+  // Verse on screen right now. A slow toggle resolving after a Prev/Next
+  // must not set state for the new verse (the effect below reloads the
+  // correct state for it).
+  const liveKeyRef = useRef<string>("");
 
-  // Bookmark state follows the displayed verse.
+  // Bookmark state follows the displayed verse. A null read (DB error)
+  // keeps the old state instead of flashing "unsaved".
   useEffect(() => {
+    liveKeyRef.current = `${verse.chapter}.${verse.verse}`;
     let cancelled = false;
     void (async (): Promise<void> => {
       const s = await isSaved(verse.chapter, verse.verse);
-      if (!cancelled) {
+      if (!cancelled && s !== null) {
         setSaved(s);
       }
     })();
@@ -227,13 +234,19 @@ export function VerseActions({
   };
 
   const toggleSave = (): void => {
-    if (savingRef.current) return;
-    savingRef.current = true;
+    const key = `${verse.chapter}.${verse.verse}`;
+    if (savingRef.current.has(key)) return;
+    savingRef.current.add(key);
     void (async (): Promise<void> => {
       try {
-        setSaved(await toggleSaved(verse.chapter, verse.verse));
+        const next = await toggleSaved(verse.chapter, verse.verse);
+        // Null (DB error) keeps the old state; a verse change since the
+        // tap means the effect above owns the current verse's state.
+        if (next !== null && liveKeyRef.current === key) {
+          setSaved(next);
+        }
       } finally {
-        savingRef.current = false;
+        savingRef.current.delete(key);
       }
     })();
   };

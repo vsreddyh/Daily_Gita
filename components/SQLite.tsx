@@ -198,9 +198,10 @@ export function useDB(): {
     recordVisit: (chapter: number, verse: number, source?: string) => Promise<void>;
     getHistory: () => Promise<HistoryEntry[]>;
     clearHistory: () => Promise<void>;
-    isSaved: (chapter: number, verse: number) => Promise<boolean>;
-    toggleSaved: (chapter: number, verse: number) => Promise<boolean>;
-    getSaved: () => Promise<SavedEntry[]>;
+    isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
+    toggleSaved: (chapter: number, verse: number) => Promise<boolean | null>;
+    removeSaved: (chapter: number, verse: number) => Promise<void>;
+    getSaved: () => Promise<SavedEntry[] | null>;
     getSetting: (key: string) => Promise<string | null>;
     setSetting: (key: string, value: string) => Promise<void>;
   } {
@@ -486,7 +487,8 @@ export function useDB(): {
     }
   };
 
-  const isSaved = async (chapter: number, verse: number): Promise<boolean> => {
+  /** Null on read error — callers must not treat that as "unsaved". */
+  const isSaved = async (chapter: number, verse: number): Promise<boolean | null> => {
     try {
       await ensureSavedTable();
       const row = await db.getFirstAsync<{ chapter: string }>(
@@ -496,16 +498,20 @@ export function useDB(): {
       return row !== null;
     } catch (error) {
       console.error("Error checking bookmark:", error);
-      return false;
+      return null;
     }
   };
 
-  /** Toggles the bookmark for a verse. Returns the new saved state. */
-  const toggleSaved = async (chapter: number, verse: number): Promise<boolean> => {
+  /** Toggles the bookmark for a verse. Returns the new saved state, or
+   * null on error (callers must keep the old state, not flip it). */
+  const toggleSaved = async (chapter: number, verse: number): Promise<boolean | null> => {
     try {
       await ensureSavedTable();
-      const saved = await isSaved(chapter, verse);
-      if (saved) {
+      const row = await db.getFirstAsync<{ chapter: string }>(
+        "SELECT chapter FROM saved WHERE chapter = ? AND verse = ?;",
+        [String(chapter), String(verse)],
+      );
+      if (row !== null) {
         await db.runAsync(
           "DELETE FROM saved WHERE chapter = ? AND verse = ?;",
           [String(chapter), String(verse)],
@@ -519,12 +525,27 @@ export function useDB(): {
       return true;
     } catch (error) {
       console.error("Error toggling bookmark:", error);
-      return false;
+      return null;
     }
   };
 
-  /** Bookmarks newest-first. */
-  const getSaved = async (): Promise<SavedEntry[]> => {
+  /** Removes a bookmark if present; never inserts. Using toggle for
+   * removal could resurrect a row deleted elsewhere. */
+  const removeSaved = async (chapter: number, verse: number): Promise<void> => {
+    try {
+      await ensureSavedTable();
+      await db.runAsync(
+        "DELETE FROM saved WHERE chapter = ? AND verse = ?;",
+        [String(chapter), String(verse)],
+      );
+    } catch (error) {
+      console.error("Error removing bookmark:", error);
+    }
+  };
+
+  /** Bookmarks newest-first, or null on read error (callers must keep
+   * the old list, not render an empty one). */
+  const getSaved = async (): Promise<SavedEntry[] | null> => {
     try {
       await ensureSavedTable();
       const rows = await db.getAllAsync<{
@@ -539,7 +560,7 @@ export function useDB(): {
       }));
     } catch (error) {
       console.error("Error fetching bookmarks:", error);
-      return [];
+      return null;
     }
   };
 
@@ -581,6 +602,7 @@ export function useDB(): {
     clearHistory,
     isSaved,
     toggleSaved,
+    removeSaved,
     getSaved,
     getSetting,
     setSetting,
