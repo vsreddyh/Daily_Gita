@@ -9,7 +9,7 @@ import { Card } from "../../components/gluestack/card";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDB, type HistoryEntry } from "../../components/SQLite";
-import { getJourney, maybeAdvanceJourney, type JourneyState } from "../../components/journey";
+import { getJourney, type JourneyState } from "../../components/journey";
 import { IconButton, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
 
@@ -44,7 +44,7 @@ function isYesterday(date: string): boolean {
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory, getSetting, setSetting, getChapterOpener } = useDB();
+  const { getHistory, clearHistory, getSetting, getChapterOpener } = useDB();
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -77,16 +77,14 @@ export default function History(): React.JSX.Element {
     void (async (): Promise<void> => {
       if (!journey || journey.finished) return;
       setError(null);
-      // Validate first: a missing opener must not consume the day.
+      // Validate first: a missing opener must not navigate.
       const v = await getChapterOpener(journey.chapter);
       if (!v) {
         setError(`Could not open Chapter ${journey.chapter}.`);
         return;
       }
-      // Count the day before navigating: the verse screen records the
-      // visit but never advances the journey itself. maybeAdvanceJourney
-      // is idempotent, so re-tapping Continue is safe.
-      setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
+      // Home counts the day after the opener displays, so a failed load
+      // never consumes it and retrying resolves the same chapter.
       openVerse({ chapter: v.chapter, verse: v.verse }, "journey");
     })();
   };

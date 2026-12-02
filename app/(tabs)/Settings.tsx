@@ -21,7 +21,7 @@ import * as Notifications from "expo-notifications";
 import { useLanguage } from "../../components/LanguageContext";
 import { useDB, type Language } from "../../components/SQLite";
 import { readStreak } from "../../components/streak";
-import { getJourney, maybeAdvanceJourney, startJourney, type JourneyState } from "../../components/journey";
+import { getJourney, startJourney, type JourneyState } from "../../components/journey";
 import {
   resyncNotifications,
   scheduleTestNotification,
@@ -104,15 +104,14 @@ export default function Settings(): React.JSX.Element {
         return;
       }
       setError(null);
-      // Validate first: a missing opener must not consume the day.
+      // Validate first: a missing opener must not navigate.
       const v = await getChapterOpener(journey.chapter);
       if (!v) {
         setError(`Could not open Chapter ${journey.chapter}.`);
         return;
       }
-      // Count the day before navigating; the verse screen records
-      // the visit itself.
-      setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
+      // Home counts the day after the opener displays, so a failed load
+      // never consumes it and retrying resolves the same chapter.
       router.replace({
         pathname: "/",
         params: {

@@ -11,6 +11,7 @@ import ViewShot, { type ViewShotRef } from "react-native-view-shot";
 import { LAST_VERSE_DATE_KEY, LAST_VERSE_KEY, useDB, type Verse } from "../../components/SQLite";
 import { resyncNotifications } from "../../components/notifications";
 import { recordStreakDay } from "../../components/streak";
+import { maybeAdvanceJourney } from "../../components/journey";
 import { pushVerseToWidget } from "../../components/widget";
 import { useLanguage } from "../../components/LanguageContext";
 import { Eyebrow, Screen, TopBar } from "../../components/ui";
@@ -93,6 +94,12 @@ export default function Home(): React.JSX.Element {
           await recordStreakDay(getSetting, setSetting);
         }
       }
+      // Journey days are counted only once the chapter opener is actually
+      // on screen — a failed display must not consume the day, so retrying
+      // Continue re-resolves the same chapter instead of skipping it.
+      if (source === "journey") {
+        await maybeAdvanceJourney(getSetting, setSetting, v.chapter);
+      }
       return true;
     },
     [getVerse, getVerseOfDay, recordVisit, getSetting, setSetting],
@@ -166,8 +173,27 @@ export default function Home(): React.JSX.Element {
       };
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
+      const from = typeof params.from === "string" ? params.from : "link";
+      // Any of the link params present counts as a verse-link attempt —
+      // a partial/malformed link is a failed attempt, not a plain launch.
+      const hasLink =
+        params.chapter !== undefined ||
+        params.verse !== undefined ||
+        params.from !== undefined;
+      if (hasLink && (!Number.isInteger(ch) || !Number.isInteger(vs))) {
+        // Malformed link: same handling as an unknown id — fresh starts
+        // fall back to content with the error kept, in-session taps keep
+        // the current verse with the error set.
+        if (verseRef.current === null && !cancelled) {
+          await showDefault(true);
+        } else {
+          setError("Verse not found.");
+          initialized.current = true;
+        }
+        return;
+      }
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
-        const ok = await show(ch, vs, typeof params.from === "string" ? params.from : "link");
+        const ok = await show(ch, vs, from);
         if (ok && !cancelled) {
           // Consume the link so Prev/Next, the Today button, and any
           // remount can't snap back to it. verseRef is already set, so
