@@ -47,6 +47,15 @@ export default function TabsLayout(): React.JSX.Element {
         }}
       />
       <Tabs.Screen
+        name="Saved"
+        options={{
+          title: "Saved",
+          tabBarIcon: ({ color, size }: { color: unknown; size: unknown }) => (
+            <TabIcon name="bookmark-outline" color={color} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="History"
         options={{
           title: "History",

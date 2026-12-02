@@ -9,7 +9,7 @@ import { Card } from "../../components/gluestack/card";
 import { Spinner } from "../../components/gluestack/spinner";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useDB, type HistoryEntry, type SavedEntry } from "../../components/SQLite";
+import { useDB, type HistoryEntry } from "../../components/SQLite";
 import { getJourney, type JourneyState } from "../../components/journey";
 import { IconButton, Screen, TopBar } from "../../components/ui";
 import { fonts, palette } from "../../components/theme";
@@ -43,53 +43,25 @@ function isYesterday(date: string): boolean {
   return sameDay(d, y);
 }
 
-const BOOKMARK_ERROR = "Couldn't remove the bookmark. Please try again.";
 const CLEAR_ERROR = "Couldn't clear history. Please try again.";
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
-  const { getHistory, clearHistory, getChapterOpener, getSaved, removeSaved, tryGetSetting } = useDB();
+  const { getHistory, clearHistory, getChapterOpener, tryGetSetting } = useDB();
   const [journey, setJourney] = useState<JourneyState | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
-  const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<boolean>(false);
   // Guards overlapping loads (rapid tab switches, Clear right after
   // focus): only the latest load may apply its results.
   const loadGenRef = useRef<number>(0);
   // Read failures by source. The empty branch shows the retry error only
-  // when some source failed — a successful read clears its own flag, so
-  // deliberate emptying (e.g. unsaving the last bookmark) never surfaces
-  // a stale failure as a false "couldn't load".
-  const [loadFailed, setLoadFailed] = useState<{ history: boolean; saved: boolean; journey: boolean }>({
+  // when some source failed — a successful read clears its own flag.
+  const [loadFailed, setLoadFailed] = useState<{ history: boolean; journey: boolean }>({
     history: false,
-    saved: false,
     journey: false,
   });
-  const loadFailedAny = loadFailed.history || loadFailed.saved || loadFailed.journey;
-  // In-flight unsaves by verse key: same-row double-taps collapse into
-  // one, while taps on different rows proceed independently.
-  const unsavingRef = useRef<Set<string>>(new Set());
-  // Serializes unsave operations so concurrent reloads can't interleave
-  // and resurrect a deleted row in the UI (last-writer-wins on stale
-  // reads). .then(run, run) keeps the chain alive past failures. Runs
-  // resolve to the latest reload result; only ordering matters.
-  const unsaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-
-  /** Reloads the saved list, hiding rows with deletes still in flight so
-   * an intermediate reload can't resurrect an optimistically removed
-   * row. Null reads keep the old list. Returns what was read so callers
-   * can track failures without wiping kept state. */
-  const reloadSaved = useCallback(async (): Promise<SavedEntry[] | null> => {
-    const s = await getSaved();
-    if (s !== null) {
-      const pending = unsavingRef.current;
-      setSaved(
-        s.filter((e: SavedEntry): boolean => !pending.has(`${e.chapter}.${e.verse}`)),
-      );
-    }
-    return s;
-  }, [getSaved]);
+  const loadFailedAny = loadFailed.history || loadFailed.journey;
 
   const load = useCallback(async (): Promise<void> => {
     const gen = ++loadGenRef.current;
@@ -114,17 +86,11 @@ export default function History(): React.JSX.Element {
     } else {
       journeyFailed = true;
     }
-    // Saved reads go through the unsave queue so a focus reload can't
-    // resurrect a row whose delete is still in flight; awaiting it means
-    // the empty-state gate below never flashes on stale empties.
-    unsaveQueueRef.current = unsaveQueueRef.current.then(reloadSaved, reloadSaved);
-    const s = await unsaveQueueRef.current;
-    if (!alive()) return;
     // A failed read with nothing kept to show is a load failure, not an
     // empty library — the empty branch renders an error instead.
-    setLoadFailed({ history: h === null, saved: s === null, journey: journeyFailed });
+    setLoadFailed({ history: h === null, journey: journeyFailed });
     setLoaded(true);
-  }, [getHistory, tryGetSetting, reloadSaved]);
+  }, [getHistory, tryGetSetting]);
 
   useFocusEffect(
     useCallback((): void => {
@@ -186,65 +152,6 @@ export default function History(): React.JSX.Element {
         },
       },
     ]);
-  };
-
-  const unsave = (entry: SavedEntry): void => {
-    const key = `${entry.chapter}.${entry.verse}`;
-    if (unsavingRef.current.has(key)) return;
-    unsavingRef.current.add(key);
-    // A retry supersedes a previous bookmark failure; unrelated errors
-    // (e.g. journey) are left alone.
-    setError((prev: string | null): string | null =>
-      prev === BOOKMARK_ERROR ? null : prev,
-    );
-    // Optimistic: the row vanishes instantly. The queued op deletes, then
-    // reloadSaved reconciles — a failed delete restores the row via the
-    // reload, or re-adds it explicitly below when the reload also fails;
-    // a failed reload after a successful delete keeps the (correct)
-    // optimistic state until the next focus reload.
-    setSaved((prev: SavedEntry[]): SavedEntry[] =>
-      prev.filter((e: SavedEntry): boolean => `${e.chapter}.${e.verse}` !== key),
-    );
-    const run = async (): Promise<void> => {
-      try {
-        // Delete-only: a toggle here could resurrect a row deleted
-        // elsewhere instead of removing it.
-        const ok = await removeSaved(entry.chapter, entry.verse);
-        if (!ok) {
-          setError(BOOKMARK_ERROR);
-          // Let the reload see this row again so a failed delete
-          // restores it on screen instead of staying hidden.
-          unsavingRef.current.delete(key);
-        }
-        const s = await reloadSaved();
-        if (ok || s !== null) {
-          // A successful delete proves the row is gone and a successful
-          // reload proves reads work — either clears a stale saved
-          // failure so an empty library never shows a false error.
-          // Only a failed delete with an unverifiable list keeps it.
-          setLoadFailed((prev: { history: boolean; saved: boolean; journey: boolean }): { history: boolean; saved: boolean; journey: boolean } => ({ ...prev, saved: false }));
-        }
-        if (s === null && !ok) {
-          // Delete failed AND the re-read failed: the row is still in
-          // the DB (the failed delete removed nothing), so un-hide it
-          // instead of leaving the optimistic removal standing.
-          setSaved((prev: SavedEntry[]): SavedEntry[] =>
-            prev.some((e: SavedEntry): boolean => `${e.chapter}.${e.verse}` === key)
-              ? prev
-              : [{ chapter: entry.chapter, verse: entry.verse, savedAt: entry.savedAt }, ...prev],
-          );
-        }
-      } finally {
-        unsavingRef.current.delete(key);
-      }
-    };
-    unsaveQueueRef.current = unsaveQueueRef.current.then(run, run);
-  };
-
-  const savedDate = (savedAt: number): string => {
-    const d = new Date(savedAt);
-    const pad = (n: number): string => String(n).padStart(2, "0");
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
   };
 
   const dates = [...new Set(entries.map((e: HistoryEntry) => e.date))];
@@ -326,7 +233,7 @@ export default function History(): React.JSX.Element {
         <Box className="flex-1 items-center justify-center">
           <Spinner size="large" color={palette.gold} />
         </Box>
-      ) : entries.length === 0 && saved.length === 0 && (journey === null || journey.finished) ? (
+      ) : entries.length === 0 && (journey === null || journey.finished) ? (
         loadFailedAny ? (
           <VStack className="flex-1 items-center justify-center p-10">
             <Ionicons
@@ -437,72 +344,6 @@ export default function History(): React.JSX.Element {
                 </Text>
               )}
             </Pressable>
-          ) : null}
-          {saved.length > 0 ? (
-            <Box key="saved" className="mb-5">
-              <Text
-                className="mb-2.5 ml-1"
-                style={{
-                  fontFamily: fonts.display,
-                  color: palette.gold,
-                  fontSize: 17,
-                  lineHeight: 26,
-                }}
-              >
-                Saved
-              </Text>
-              <Card
-                className="gap-0 overflow-hidden rounded-[18px] border p-0 shadow-none"
-                style={{
-                  backgroundColor: palette.card,
-                  borderColor: "rgba(183, 186, 0, 0.18)",
-                }}
-              >
-                {saved.map((s: SavedEntry, i: number, arr: SavedEntry[]) => (
-                  <HStack
-                    key={`${s.chapter}.${s.verse}`}
-                    className="items-center gap-2 px-[18px] py-3.5"
-                    style={{
-                      borderBottomWidth:
-                        i === arr.length - 1 ? 0 : 1,
-                      borderBottomColor: "rgba(185, 196, 214, 0.12)",
-                    }}
-                  >
-                    <Pressable
-                      className="flex-1"
-                      onPress={(): void => openVerse(s, "saved")}
-                      accessibilityLabel={`Open Chapter ${s.chapter} Verse ${s.verse}`}
-                    >
-                      <VStack>
-                        <Text
-                          style={{
-                            color: palette.ink,
-                            fontSize: 16.5,
-                            fontWeight: "500",
-                          }}
-                        >
-                          Chapter {s.chapter} · Verse {s.verse}
-                        </Text>
-                        <Text
-                          className="mt-0.5"
-                          style={{ color: palette.inkFaint, fontSize: 13 }}
-                        >
-                          Saved · {savedDate(s.savedAt)}
-                        </Text>
-                      </VStack>
-                    </Pressable>
-                    <Pressable
-                      onPress={(): void => unsave(s)}
-                      hitSlop={10}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove Chapter ${s.chapter} Verse ${s.verse} from saved`}
-                    >
-                      <Ionicons name="bookmark" size={20} color={palette.gold} />
-                    </Pressable>
-                  </HStack>
-                ))}
-              </Card>
-            </Box>
           ) : null}
           {dates.map((date: string) => (
             <Box key={date} className="mb-5">
