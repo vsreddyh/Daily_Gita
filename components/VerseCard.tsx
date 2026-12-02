@@ -173,7 +173,12 @@ export function VerseActions({
   // Ref mirror of `sharing`: state updates need a re-render, so two taps
   // in the same frame would both see false. The ref guards synchronously.
   const sharingRef = useRef<boolean>(false);
-  const [saved, setSaved] = useState<boolean>(false);
+  const verseKey = `${verse.chapter}.${verse.verse}`;
+  // Bookmark state keyed by verse: null (or a stale key) means unknown —
+  // the button renders neutral/disabled until a read or toggle resolves
+  // for the on-screen verse, so a first paint never claims "unsaved".
+  const [savedState, setSavedState] = useState<{ key: string; value: boolean } | null>(null);
+  const shownSaved = savedState !== null && savedState.key === verseKey ? savedState.value : null;
   // Queued toggles by verse key: rapid taps on the same verse run in
   // order (two taps = toggle twice = net no-op), while taps on different
   // verses proceed independently. Chained with (run, run) so one failure
@@ -202,7 +207,7 @@ export function VerseActions({
         s !== null &&
         (toggleGenRef.current.get(key) ?? 0) === seenGen
       ) {
-        setSaved(s);
+        setSavedState({ key, value: s });
       }
     })();
     return (): void => {
@@ -246,6 +251,9 @@ export function VerseActions({
   };
 
   const toggleSave = (): void => {
+    // Unknown state (first read still in flight): ignore the tap rather
+    // than toggling from a guessed value. The button is disabled then.
+    if (shownSaved === null) return;
     const key = `${verse.chapter}.${verse.verse}`;
     const prev = toggleQueueRef.current.get(key) ?? Promise.resolve();
     const run = async (): Promise<void> => {
@@ -258,7 +266,7 @@ export function VerseActions({
       // current verse's state.
       if (liveKeyRef.current === key) {
         toggleGenRef.current.set(key, (toggleGenRef.current.get(key) ?? 0) + 1);
-        setSaved(next);
+        setSavedState({ key, value: next });
       }
     };
     const task = prev.then(run, run);
@@ -291,27 +299,30 @@ export function VerseActions({
       <Pressable
         className="h-[52px] flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border"
         style={
-          saved
+          shownSaved
             ? { backgroundColor: palette.gold, borderColor: palette.gold }
-            : { borderColor: "rgba(183, 186, 0, 0.4)" }
+            : { borderColor: "rgba(183, 186, 0, 0.4)", opacity: shownSaved === null ? 0.5 : 1 }
         }
         onPress={toggleSave}
-        accessibilityLabel={saved ? "Remove bookmark" : "Save this verse"}
-        accessibilityState={{ selected: saved }}
+        accessibilityLabel={
+          shownSaved ? "Remove bookmark" : "Save this verse"
+        }
+        accessibilityState={{ selected: shownSaved ?? false }}
+        disabled={shownSaved === null}
       >
         <Ionicons
-          name={saved ? "bookmark" : "bookmark-outline"}
+          name={shownSaved ? "bookmark" : "bookmark-outline"}
           size={18}
-          color={saved ? palette.bgDeep : palette.gold}
+          color={shownSaved ? palette.bgDeep : palette.gold}
         />
         <Text
           style={{
-            color: saved ? palette.bgDeep : palette.gold,
+            color: shownSaved ? palette.bgDeep : palette.gold,
             fontSize: 15,
             fontWeight: "600",
           }}
         >
-          {saved ? "Saved" : "Save"}
+          {shownSaved ? "Saved" : "Save"}
         </Text>
       </Pressable>
     </HStack>

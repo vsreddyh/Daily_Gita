@@ -6,6 +6,7 @@ import { VStack } from "../../components/gluestack/vstack";
 import { Text } from "../../components/gluestack/text";
 import { Pressable } from "../../components/gluestack/pressable";
 import { Card } from "../../components/gluestack/card";
+import { Spinner } from "../../components/gluestack/spinner";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDB, type HistoryEntry, type SavedEntry } from "../../components/SQLite";
@@ -51,6 +52,7 @@ export default function History(): React.JSX.Element {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<boolean>(false);
   // In-flight unsaves by verse key: same-row double-taps collapse into
   // one, while taps on different rows proceed independently.
   const unsavingRef = useRef<Set<string>>(new Set());
@@ -79,10 +81,18 @@ export default function History(): React.JSX.Element {
     if (h !== null) {
       setEntries(h);
     }
-    setJourney(j);
+    // getJourney returns null both for "no journey" and for a failed
+    // settings read; a started journey is never deleted, so a null over
+    // a previous journey must be a failed read — keep the old state.
+    setJourney((prev: JourneyState | null): JourneyState | null =>
+      j === null && prev !== null ? prev : j,
+    );
     // Saved reads go through the unsave queue so a focus reload can't
-    // resurrect a row whose delete is still in flight.
+    // resurrect a row whose delete is still in flight; awaiting it means
+    // the empty-state gate below never flashes on stale empties.
     unsaveQueueRef.current = unsaveQueueRef.current.then(reloadSaved, reloadSaved);
+    await unsaveQueueRef.current;
+    setLoaded(true);
   }, [getHistory, getSetting, reloadSaved]);
 
   useFocusEffect(
@@ -121,7 +131,7 @@ export default function History(): React.JSX.Element {
   };
 
   const confirmClear = (): void => {
-    Alert.alert("Clear history?", "All recorded verses will be removed.", [
+    Alert.alert("Clear reading history?", "Your reading history will be removed. Saved bookmarks are kept.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Clear",
@@ -250,7 +260,11 @@ export default function History(): React.JSX.Element {
           </Pressable>
         </HStack>
       ) : null}
-      {entries.length === 0 && saved.length === 0 && (journey === null || journey.finished) ? (
+      {!loaded ? (
+        <Box className="flex-1 items-center justify-center">
+          <Spinner size="large" color={palette.gold} />
+        </Box>
+      ) : entries.length === 0 && saved.length === 0 && (journey === null || journey.finished) ? (
         <VStack className="flex-1 items-center justify-center p-10">
           <Ionicons
             name="time-outline"

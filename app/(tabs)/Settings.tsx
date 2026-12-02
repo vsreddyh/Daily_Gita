@@ -89,7 +89,12 @@ export default function Settings(): React.JSX.Element {
 
   const loadProgress = useCallback(async (): Promise<void> => {
     setStreak(await readStreak(getSetting));
-    setJourney(await getJourney(getSetting));
+    const j = await getJourney(getSetting);
+    // A started journey is never deleted, so a null over a previous
+    // journey must be a failed settings read — keep the old state.
+    setJourney((prev: JourneyState | null): JourneyState | null =>
+      j === null && prev !== null ? prev : j,
+    );
   }, [getSetting]);
 
   useFocusEffect(
