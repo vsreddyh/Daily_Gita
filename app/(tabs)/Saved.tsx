@@ -33,15 +33,15 @@ export default function Saved(): React.JSX.Element {
   // may set state.
   const loadGenRef = useRef<number>(0);
 
-  /** Reloads the saved list. All bookmark writes across tabs go through
-   * the same shared queue, so by the time this runs every queued delete
-   * or add has committed — no pending-write filter needed. Null reads
-   * keep the old list. Returns what was read so callers can track
-   * failures without wiping kept state. */
+  /** Reloads the saved list, hiding rows with in-flight deletes so an
+   * intermediate reload inside one unsave run can't resurrect a sibling
+   * row whose delete is still queued behind it. Null reads keep the old
+   * list. Returns what was read so callers can track failures. */
   const reloadSaved = useCallback(async (): Promise<SavedEntry[] | null> => {
     const s = await getSaved();
     if (s !== null) {
-      setSaved(s);
+      const pending = unsavingRef.current;
+      setSaved(s.filter((e: SavedEntry): boolean => !pending.has(`${e.chapter}.${e.verse}`)));
     }
     return s;
   }, [getSaved]);
@@ -101,12 +101,12 @@ export default function Saved(): React.JSX.Element {
           setError(BOOKMARK_ERROR);
         }
         const s = await reloadSaved();
-        if (s !== null) {
-          // Only a successful reload clears a stale failure: a verified
-          // delete without a verified re-read must not claim an empty
-          // library, since cross-tab adds may have landed unseen.
-          setLoadFailed(false);
-        } else if (!ok) {
+        // The flag mirrors the latest reload: a failed re-read keeps the
+        // error state so an unverifiable empty list never claims "no
+        // saved verses" — even after a verified delete, since cross-tab
+        // adds may have landed unseen.
+        setLoadFailed(s === null);
+        if (s === null && !ok) {
           // Delete failed AND the re-read failed: the row is still in
           // the DB (the failed delete removed nothing), so un-hide it
           // instead of leaving the optimistic removal standing.
