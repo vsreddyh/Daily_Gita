@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Alert, Share } from "react-native";
 import { Box } from "./gluestack/box";
 import { HStack } from "./gluestack/hstack";
 import { Text } from "./gluestack/text";
 import { Pressable } from "./gluestack/pressable";
 import { Card } from "./gluestack/card";
+import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Sharing from "expo-sharing";
 import type { ViewShotRef } from "react-native-view-shot";
@@ -195,25 +196,43 @@ export function VerseActions({
 
   // Bookmark state follows the displayed verse. A null read (DB error)
   // keeps the old state instead of flashing "unsaved".
+  const refreshSaved = useCallback(async (chapter: number, verseNum: number, cancelled: { current: boolean }): Promise<void> => {
+    const key = `${chapter}.${verseNum}`;
+    const seenGen = toggleGenRef.current.get(key) ?? 0;
+    const s = await isSaved(chapter, verseNum);
+    if (
+      !cancelled.current &&
+      s !== null &&
+      (toggleGenRef.current.get(key) ?? 0) === seenGen &&
+      liveKeyRef.current === key
+    ) {
+      setSavedState({ key, value: s });
+    }
+  }, [isSaved]);
+
   useEffect(() => {
     const key = `${verse.chapter}.${verse.verse}`;
     liveKeyRef.current = key;
-    const seenGen = toggleGenRef.current.get(key) ?? 0;
-    let cancelled = false;
-    void (async (): Promise<void> => {
-      const s = await isSaved(verse.chapter, verse.verse);
-      if (
-        !cancelled &&
-        s !== null &&
-        (toggleGenRef.current.get(key) ?? 0) === seenGen
-      ) {
-        setSavedState({ key, value: s });
-      }
-    })();
+    const cancelled = { current: false };
+    void refreshSaved(verse.chapter, verse.verse, cancelled);
     return (): void => {
-      cancelled = true;
+      cancelled.current = true;
     };
-  }, [verse.chapter, verse.verse, isSaved]);
+  }, [verse.chapter, verse.verse, refreshSaved]);
+
+  useFocusEffect(
+    useCallback((): (() => void) => {
+      // Tabs stay mounted: returning from the Saved tab after an unsave
+      // would otherwise leave a stale "Saved" badge, and the next tap
+      // would re-save instead of staying removed. Re-read the live verse
+      // with the same guards as above.
+      const cancelled = { current: false };
+      void refreshSaved(verse.chapter, verse.verse, cancelled);
+      return (): void => {
+        cancelled.current = true;
+      };
+    }, [verse.chapter, verse.verse, refreshSaved]),
+  );
 
   const shareVerse = (v: Verse): void => {
     if (sharingRef.current) return;
