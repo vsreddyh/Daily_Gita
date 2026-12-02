@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ScrollView, Share } from "react-native";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
@@ -65,6 +65,71 @@ function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
   );
 }
 
+function WordMeanings({ entries }: { entries: [string, string][] }): React.JSX.Element {
+  const [expanded, setExpanded] = useState<boolean>(false);
+  return (
+    <Box
+      className="mt-4 border-t pt-1"
+      style={{ borderColor: "rgba(183, 186, 0, 0.18)" }}
+    >
+      <Pressable
+        className="flex-row items-center justify-between py-2.5"
+        onPress={(): void => setExpanded((prev: boolean): boolean => !prev)}
+        accessibilityRole="button"
+        accessibilityLabel={`Word meanings, ${expanded ? "expanded" : "collapsed"}`}
+        accessibilityHint={
+          expanded
+            ? "Collapses the word-meanings list"
+            : "Expands the word-meanings list"
+        }
+        accessibilityState={{ expanded }}
+      >
+        <Text
+          className="uppercase"
+          style={{
+            color: palette.gold,
+            fontSize: 11,
+            letterSpacing: 2.5,
+          }}
+        >
+          Word meanings · {entries.length}
+        </Text>
+        <Ionicons
+          name={expanded ? "chevron-up" : "chevron-down"}
+          size={18}
+          color={palette.gold}
+        />
+      </Pressable>
+      {expanded ? (
+        <Box className="pb-1 pt-1">
+          {entries.map(([word, meaning]: [string, string]) => (
+            <Box key={word} className="py-[6px]">
+              <Text
+                style={{
+                  color: palette.inkDim,
+                  fontSize: 15,
+                  lineHeight: 24,
+                }}
+              >
+                <Text
+                  style={{
+                    color: palette.ink,
+                    fontWeight: "600",
+                  }}
+                >
+                  {word}
+                </Text>
+                {" — "}
+                {meaning}
+              </Text>
+            </Box>
+          ))}
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export default function Home(): React.JSX.Element {
   const params = useLocalSearchParams<{
     chapter?: string;
@@ -88,6 +153,17 @@ export default function Home(): React.JSX.Element {
   const lastRecorded = useRef<string | null>(null);
   const initialized = useRef(false);
   const todayKeyRef = useRef<string | null>(null);
+  // Word-meanings come from the bundled DB (offline, English-only).
+  // Collapsed by default; the keyed child below resets on verse change so
+  // a shared PNG captures exactly what is on screen.
+  const dictEntries = useMemo((): [string, string][] => {
+    if (!verse) return [];
+    return Object.entries(verse.engDict ?? {}).filter(
+      ([word, meaning]: [string, string]): boolean =>
+        word.trim() !== "" && String(meaning).trim() !== "",
+    );
+  }, [verse]);
+  const showDict = language === "en" && dictEntries.length > 0;
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
   useEffect((): void => {
@@ -408,6 +484,12 @@ export default function Home(): React.JSX.Element {
             >
               {definitionFor(verse, language)}
             </Text>
+            {showDict ? (
+              <WordMeanings
+                key={`${verse.chapter}.${verse.verse}.${language}`}
+                entries={dictEntries}
+              />
+            ) : null}
           </Card>
           </ViewShot>
 
