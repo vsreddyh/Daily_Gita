@@ -79,7 +79,7 @@ export function WordMeanings({ entries }: { entries: [string, string][] }): Reac
   );
 }
 
-/** The verse Card shared by Today and the reader: shloka, transliteration,
+/** The verse Card for the Home screen: shloka, transliteration,
  * definition and word-meanings. Language comes from context. */
 export function VerseCard({ verse }: { verse: Verse }): React.JSX.Element {
   const { language } = useLanguage();

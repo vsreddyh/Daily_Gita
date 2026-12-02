@@ -38,7 +38,7 @@ export default function Search(): React.JSX.Element {
     setHasMore(false);
     setSearching(false);
     setError(null);
-    router.push({
+    router.replace({
       pathname: "/",
       params: { chapter: String(s.chapter), verse: String(s.verse), from: "search" },
     });
@@ -76,7 +76,7 @@ export default function Search(): React.JSX.Element {
       if (v) {
         setQuery("");
         setError(null);
-        router.push({
+        router.replace({
           pathname: "/",
           params: { chapter: String(match[1]), verse: String(match[2]), from: "jump" },
         });

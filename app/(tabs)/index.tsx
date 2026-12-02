@@ -5,10 +5,10 @@ import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
 import { Pressable } from "../../components/gluestack/pressable";
 import { Spinner } from "../../components/gluestack/spinner";
-import { useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import ViewShot, { type ViewShotRef } from "react-native-view-shot";
-import { useDB, type Verse } from "../../components/SQLite";
+import { LAST_VERSE_DATE_KEY, LAST_VERSE_KEY, useDB, type Verse } from "../../components/SQLite";
 import { resyncNotifications } from "../../components/notifications";
 import { recordStreakDay } from "../../components/streak";
 import { pushVerseToWidget } from "../../components/widget";
@@ -17,10 +17,10 @@ import { Eyebrow, Screen, TopBar } from "../../components/ui";
 import { palette } from "../../components/theme";
 import { VerseActions, VerseCard } from "../../components/VerseCard";
 
-/** Persisted last-read verse ("chapter.verse"), so a plain cold start
- * reopens wherever the user left off. Absent on fresh installs. */
-const LAST_VERSE_KEY = "last_verse";
-
+/** The only verse screen: plain cold start reopens the last-read verse
+ * (verse of the day on fresh installs, or when the last read was another
+ * day); params from search, history, notifications or the widget open
+ * that verse instead. */
 function todayLine(): string {
   return new Date().toLocaleDateString("en-GB", {
     weekday: "long",
@@ -30,8 +30,9 @@ function todayLine(): string {
 }
 
 /** The only verse screen: plain cold start reopens the last-read verse
- * (verse of the day on fresh installs); params from search, history,
- * notifications or the widget open that verse instead. */
+ * (verse of the day on fresh installs, or when the last read was another
+ * day); params from search, history, notifications or the widget open
+ * that verse instead. */
 export default function Home(): React.JSX.Element {
   const params = useLocalSearchParams<{
     chapter?: string;
@@ -45,6 +46,9 @@ export default function Home(): React.JSX.Element {
   const [verse, setVerse] = useState<Verse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const shotRef = useRef<ViewShotRef | null>(null);
+  // Set once the first load finishes; the focus refresh below must not
+  // fire before that or it would double-load on mount.
+  const initialized = useRef(false);
 
   // Keep the home-screen widget in sync with whatever verse is on screen.
   useEffect((): void => {
@@ -54,63 +58,100 @@ export default function Home(): React.JSX.Element {
   }, [verse, language]);
 
   const show = useCallback(
-    async (chapter: number, verseNum: number, source: string): Promise<void> => {
+    async (chapter: number, verseNum: number, source: string): Promise<boolean> => {
       const v = await getVerse(chapter, verseNum);
       if (!v) {
-        setVerse(null);
+        // Keep the last good verse on screen so a bad link never bricks
+        // Home; the error clears on the next successful load.
         setError("Verse not found.");
-        return;
+        return false;
       }
       setError(null);
       setVerse(v);
       const key = `${v.chapter}.${v.verse}`;
       await recordVisit(v.chapter, v.verse, source);
       await setSetting(LAST_VERSE_KEY, key);
+      await setSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
       // Opening the verse of the day keeps the streak alive.
       const today = await getVerseOfDay();
       if (today && `${today.chapter}.${today.verse}` === key) {
         await recordStreakDay(getSetting, setSetting);
       }
+      return true;
     },
     [getVerse, getVerseOfDay, recordVisit, getSetting, setSetting],
+  );
+
+  useFocusEffect(
+    useCallback((): (() => void) => {
+      // Tabs stay mounted: an app left open across midnight would keep
+      // yesterday's verse under today's date. Roll forward to the verse
+      // of the day, but only when the displayed verse is from another
+      // day — same-day browsing is left alone.
+      void (async (): Promise<void> => {
+        if (!initialized.current) return;
+        const [lastDate, today] = await Promise.all([
+          getSetting(LAST_VERSE_DATE_KEY),
+          getVerseOfDay(),
+        ]);
+        if (today && lastDate !== new Date().toDateString()) {
+          await show(today.chapter, today.verse, "today");
+        }
+      })();
+      return (): void => {};
+    }, [getSetting, getVerseOfDay, show]),
   );
 
   useEffect(() => {
     let cancelled = false;
     void (async (): Promise<void> => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
+      const showDefault = async (): Promise<void> => {
+        // Last-read is only current if read today; a new day (or a fresh
+        // install) surfaces the verse of the day instead.
+        const [lastRaw, lastDate, today] = await Promise.all([
+          getSetting(LAST_VERSE_KEY),
+          getSetting(LAST_VERSE_DATE_KEY),
+          getVerseOfDay(),
+        ]);
+        if (cancelled) return;
+        const m = typeof lastRaw === "string" ? lastRaw.match(/^(\d+)\.(\d+)$/) : null;
+        if (m && m[1] && m[2] && lastDate === new Date().toDateString()) {
+          if (await show(Number(m[1]), Number(m[2]), "history")) {
+            initialized.current = true;
+            return;
+          }
+          if (cancelled) return;
+        }
+        if (today) {
+          await show(today.chapter, today.verse, "today");
+        } else if (!cancelled) {
+          setVerse(null);
+          setError("Could not load verses from the database.");
+        }
+        initialized.current = true;
+      };
       const ch = params.chapter ? Number(params.chapter) : NaN;
       const vs = params.verse ? Number(params.verse) : NaN;
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
+        if (await show(ch, vs, typeof params.from === "string" ? params.from : "link")) {
+          initialized.current = true;
+          return;
+        }
+        // Bad link: fall back to last-read/VOTD instead of a dead screen.
         if (!cancelled) {
-          await show(ch, vs, typeof params.from === "string" ? params.from : "link");
+          await showDefault();
         }
         return;
       }
-      const lastRaw = await getSetting(LAST_VERSE_KEY);
-      if (cancelled) return;
-      const m = typeof lastRaw === "string" ? lastRaw.match(/^(\d+)\.(\d+)$/) : null;
-      if (m && m[1] && m[2]) {
-        const v = await getVerse(Number(m[1]), Number(m[2]));
-        if (cancelled) return;
-        if (v) {
-          await show(v.chapter, v.verse, "history");
-          return;
-        }
-      }
-      const today = await getVerseOfDay();
-      if (cancelled) return;
-      if (today) {
-        await show(today.chapter, today.verse, "today");
-      } else {
-        setVerse(null);
-        setError("Could not load verses from the database.");
+      if (!cancelled) {
+        await showDefault();
       }
     })();
     return (): void => {
       cancelled = true;
     };
-  }, [params.chapter, params.verse, params.from, show, getSetting, setSetting, getVerseForDate, getVerse, getVerseOfDay]);
+  }, [params.chapter, params.verse, params.from, show, getSetting, setSetting, getVerseForDate, getVerseOfDay]);
 
   const step = (dir: 1 | -1): void => {
     if (!verse) return;

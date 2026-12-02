@@ -65,7 +65,9 @@ export default function History(): React.JSX.Element {
     source: string = "history",
   ): void => {
     setError(null);
-    router.push({
+    // Replace, not push: Home is the single verse screen, so stacking it
+    // would make Back walk verse history instead of returning here.
+    router.replace({
       pathname: "/",
       params: { chapter: String(entry.chapter), verse: String(entry.verse), from: source },
     });
@@ -81,10 +83,9 @@ export default function History(): React.JSX.Element {
         setError(`Could not open Chapter ${journey.chapter}.`);
         return;
       }
-      // Count the day even if already on this opener (navigating would
-      // be a no-op and showVerse's dedup would skip the advance).
-      // maybeAdvanceJourney is idempotent, so calling it here and again
-      // from showVerse is safe.
+      // Count the day before navigating: the verse screen records the
+      // visit but never advances the journey itself. maybeAdvanceJourney
+      // is idempotent, so re-tapping Continue is safe.
       setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
       openVerse({ chapter: v.chapter, verse: v.verse }, "journey");
     })();

@@ -109,7 +109,7 @@ export default function Settings(): React.JSX.Element {
       // Count the day before navigating; the verse screen records
       // the visit itself.
       setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
-      router.push({
+      router.replace({
         pathname: "/",
         params: {
           chapter: String(v.chapter),
