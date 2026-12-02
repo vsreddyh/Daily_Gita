@@ -44,6 +44,7 @@ function isYesterday(date: string): boolean {
 }
 
 const BOOKMARK_ERROR = "Couldn't remove the bookmark. Please try again.";
+const CLEAR_ERROR = "Couldn't clear history. Please try again.";
 
 export default function History(): React.JSX.Element {
   const router = useRouter();
@@ -53,9 +54,16 @@ export default function History(): React.JSX.Element {
   const [saved, setSaved] = useState<SavedEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<boolean>(false);
-  // A failed read with nothing kept to show: the empty branch renders an
-  // error instead of a false "No verses yet".
-  const [loadFailed, setLoadFailed] = useState<boolean>(false);
+  // Read failures by source. The empty branch shows the retry error only
+  // when some source failed — a successful read clears its own flag, so
+  // deliberate emptying (e.g. unsaving the last bookmark) never surfaces
+  // a stale failure as a false "couldn't load".
+  const [loadFailed, setLoadFailed] = useState<{ history: boolean; saved: boolean; journey: boolean }>({
+    history: false,
+    saved: false,
+    journey: false,
+  });
+  const loadFailedAny = loadFailed.history || loadFailed.saved || loadFailed.journey;
   // In-flight unsaves by verse key: same-row double-taps collapse into
   // one, while taps on different rows proceed independently.
   const unsavingRef = useRef<Set<string>>(new Set());
@@ -107,7 +115,7 @@ export default function History(): React.JSX.Element {
     const s = await unsaveQueueRef.current;
     // A failed read with nothing kept to show is a load failure, not an
     // empty library — the empty branch renders an error instead.
-    setLoadFailed(h === null || s === null || journeyFailed);
+    setLoadFailed({ history: h === null, saved: s === null, journey: journeyFailed });
     setLoaded(true);
   }, [getHistory, tryGetSetting, reloadSaved]);
 
@@ -153,9 +161,14 @@ export default function History(): React.JSX.Element {
         text: "Clear",
         style: "destructive",
         onPress: async (): Promise<void> => {
+          // A retry supersedes a previous clear failure; other errors
+          // are left alone.
+          setError((prev: string | null): string | null =>
+            prev === CLEAR_ERROR ? null : prev,
+          );
           const ok = await clearHistory();
           if (!ok) {
-            setError("Couldn't clear history. Please try again.");
+            setError(CLEAR_ERROR);
           }
           await load();
         },
@@ -190,7 +203,12 @@ export default function History(): React.JSX.Element {
           // restores it on screen instead of staying hidden.
           unsavingRef.current.delete(key);
         }
-        await reloadSaved();
+        const s = await reloadSaved();
+        // A deliberate successful delete supersedes a stale load failure
+        // for the saved section; other sources keep their own flags.
+        if (ok && s !== null) {
+          setLoadFailed((prev: { history: boolean; saved: boolean; journey: boolean }): { history: boolean; saved: boolean; journey: boolean } => ({ ...prev, saved: false }));
+        }
       } finally {
         unsavingRef.current.delete(key);
       }
@@ -284,7 +302,7 @@ export default function History(): React.JSX.Element {
           <Spinner size="large" color={palette.gold} />
         </Box>
       ) : entries.length === 0 && saved.length === 0 && (journey === null || journey.finished) ? (
-        loadFailed ? (
+        loadFailedAny ? (
           <VStack className="flex-1 items-center justify-center p-10">
             <Ionicons
               name="alert-circle-outline"
