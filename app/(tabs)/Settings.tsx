@@ -14,11 +14,14 @@ import {
   RadioGroup,
   RadioIndicator,
 } from "../../components/gluestack/radio";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Circle } from "react-native-svg";
 import * as Notifications from "expo-notifications";
 import { useLanguage } from "../../components/LanguageContext";
 import { useDB, type Language } from "../../components/SQLite";
+import { readStreak } from "../../components/streak";
+import { getJourney, maybeAdvanceJourney, startJourney, type JourneyState } from "../../components/journey";
 import {
   resyncNotifications,
   scheduleTestNotification,
@@ -53,10 +56,89 @@ function formatTime(hour24: number, minute: number): string {
   return `${h12}:${String(minute).padStart(2, "0")} ${period}`;
 }
 
+function JourneyRing({ progress }: { progress: number }): React.JSX.Element {
+  const r = 20;
+  const c = 2 * Math.PI * r;
+  return (
+    <Svg width={52} height={52} viewBox="0 0 52 52" accessibilityLabel={`Journey progress ${Math.round(progress * 100)} percent`}>
+      <Circle cx={26} cy={26} r={r} stroke="rgba(185, 196, 214, 0.2)" strokeWidth={5} fill="none" />
+      <Circle
+        cx={26}
+        cy={26}
+        r={r}
+        stroke={palette.gold}
+        strokeWidth={5}
+        fill="none"
+        strokeDasharray={`${c}`}
+        strokeDashoffset={c * (1 - Math.min(1, Math.max(0, progress)))}
+        strokeLinecap="round"
+        transform="rotate(-90 26 26)"
+      />
+    </Svg>
+  );
+}
+
 export default function Settings(): React.JSX.Element {
   const router = useRouter();
   const { language, setLanguage } = useLanguage();
-  const { getSetting, setSetting, getVerseForDate } = useDB();
+  const { getSetting, setSetting, getVerseForDate, getChapterOpener } = useDB();
+
+  const [streak, setStreak] = useState<number>(0);
+  const [journey, setJourney] = useState<JourneyState | null>(null);
+
+  const loadProgress = useCallback(async (): Promise<void> => {
+    setStreak(await readStreak(getSetting));
+    setJourney(await getJourney(getSetting));
+  }, [getSetting]);
+
+  useFocusEffect(
+    useCallback((): void => {
+      void loadProgress();
+    }, [loadProgress]),
+  );
+
+  const openJourneyChapter = (): void => {
+    void (async (): Promise<void> => {
+      if (!journey || journey.finished) {
+        return;
+      }
+      const v = await getChapterOpener(journey.chapter);
+      if (!v) {
+        return;
+      }
+      // Count the day before navigating; the verse screen records
+      // the visit itself.
+      setJourney(await maybeAdvanceJourney(getSetting, setSetting, v.chapter));
+      router.push({
+        pathname: "/",
+        params: {
+          chapter: String(v.chapter),
+          verse: String(v.verse),
+          from: "journey",
+        },
+      });
+    })();
+  };
+
+  const beginJourney = (fresh: boolean): void => {
+    Alert.alert(
+      fresh ? "Start 18-day journey?" : "Start over?",
+      fresh
+        ? "One chapter a day for 18 days, starting with Chapter 1."
+        : "This clears your current journey progress and starts over.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Start",
+          onPress: (): void => {
+            void (async (): Promise<void> => {
+              setJourney(await startJourney(setSetting));
+            })();
+          },
+        },
+      ],
+    );
+  };
 
   const [notifOn, setNotifOn] = useState(false);
   const [freq, setFreq] = useState("daily");
@@ -430,6 +512,113 @@ export default function Settings(): React.JSX.Element {
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
       >
+        <Text
+          className="mb-1 ml-1"
+          style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}
+        >
+          Progress
+        </Text>
+        <Text
+          className="mb-3.5 ml-1"
+          style={{ color: palette.inkFaint, fontSize: 13.5 }}
+        >
+          Your streak and 18-day journey live here.
+        </Text>
+        <Card
+          className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+          style={{
+            backgroundColor: palette.card,
+            borderColor: "rgba(183, 186, 0, 0.18)",
+          }}
+        >
+          <Text style={{ fontSize: 26 }}>🔥</Text>
+          <VStack className="flex-1">
+            <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
+              {streak > 0 ? `${streak}-day streak` : "Start your streak"}
+            </Text>
+            <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+              {streak > 0
+                ? "Open the verse of the day to keep it going."
+                : "Open the verse of the day to start yours."}
+            </Text>
+          </VStack>
+        </Card>
+
+        {journey === null ? (
+          <Card
+            className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.18)",
+            }}
+          >
+            <VStack className="flex-1">
+              <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
+                Read the whole Gita in 18 days
+              </Text>
+              <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                One chapter a day, starting with Chapter 1.
+              </Text>
+            </VStack>
+            <Pressable
+              onPress={(): void => beginJourney(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Start 18-day journey"
+            >
+              <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                Start
+              </Text>
+            </Pressable>
+          </Card>
+        ) : (
+          <Card
+            className="mb-3 flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+            style={{
+              backgroundColor: palette.card,
+              borderColor: "rgba(183, 186, 0, 0.18)",
+            }}
+          >
+            <JourneyRing progress={journey.done / journey.total} />
+            <VStack className="flex-1">
+              <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
+                {journey.finished
+                  ? "Journey complete — all 18 chapters"
+                  : journey.done >= journey.day
+                    ? `Day ${journey.day} done — see you tomorrow`
+                    : `Day ${journey.day} of 18 · Chapter ${journey.chapter}`}
+              </Text>
+              <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
+                {journey.finished
+                  ? "Start a new run whenever you like."
+                  : journey.done >= journey.day
+                    ? "Today's chapter is done."
+                    : `${journey.done} of 18 done — keep going.`}
+              </Text>
+            </VStack>
+            {journey.finished ? (
+              <Pressable
+                onPress={(): void => beginJourney(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Start the journey over"
+              >
+                <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                  Start over
+                </Text>
+              </Pressable>
+            ) : journey.done >= journey.day ? null : (
+              <Pressable
+                onPress={openJourneyChapter}
+                accessibilityRole="button"
+                accessibilityLabel="Continue the journey"
+              >
+                <Text style={{ color: palette.gold, fontSize: 15, fontWeight: "600" }}>
+                  Continue
+                </Text>
+              </Pressable>
+            )}
+          </Card>
+        )}
+
         <Text
           className="mb-1 ml-1"
           style={{ fontFamily: fonts.display, color: palette.gold, fontSize: 19, lineHeight: 28 }}

@@ -183,7 +183,7 @@ class GitaWidgetProvider : AppWidgetProvider() {
       } catch (e: Exception) {
       }
       // Tapping the verse opens it in the app via the dailygita:// scheme
-      // (MainActivity intent-filter + expo-router reader route).
+      // (MainActivity intent-filter + expo-router chapter/verse params).
       // Request code is per-widget to avoid PendingIntent collisions
       // between widgets (the verse data itself is shared — see above).
       // If the numbers are unknown (unparseable legacy cache), tapping
@@ -191,7 +191,7 @@ class GitaWidgetProvider : AppWidgetProvider() {
       val openApp = if (chapter > 0 && verse > 0) {
         Intent(
           Intent.ACTION_VIEW,
-          Uri.parse("dailygita://verse/$chapter/$verse?from=widget")
+          Uri.parse("dailygita://?chapter=$chapter&verse=$verse&from=widget")
         ).apply {
           flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

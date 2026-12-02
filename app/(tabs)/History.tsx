@@ -66,7 +66,7 @@ export default function History(): React.JSX.Element {
   ): void => {
     setError(null);
     router.push({
-      pathname: "/verse/[chapter]/[verse]",
+      pathname: "/",
       params: { chapter: String(entry.chapter), verse: String(entry.verse), from: source },
     });
   };
