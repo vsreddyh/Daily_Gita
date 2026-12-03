@@ -560,7 +560,7 @@ export default function Settings(): React.JSX.Element {
     Alert.alert(
       ok ? "Test scheduled" : "Couldn't schedule",
       ok
-        ? "A test verse notification will arrive in about 15 seconds."
+        ? "A test verse notification should arrive in a couple of seconds."
         : "Please try again in a moment.",
     );
   };

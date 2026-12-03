@@ -107,7 +107,10 @@ export async function resyncNotifications(deps: NotifDeps): Promise<void> {
   }
 }
 
-/** One-off verse notification ~15s out, so the user can see/hear it now. */
+/** One-off verse notification ~2s out, so the user can see/hear it now.
+ * A short DATE trigger (not immediate) keeps the channel/sound/payload
+ * path identical to the daily schedule; the app's notification handler
+ * shows the banner even in the foreground. */
 export async function scheduleTestNotification(
   deps: NotifDeps,
 ): Promise<boolean> {
@@ -117,7 +120,7 @@ export async function scheduleTestNotification(
     const v = await deps.getVerseForDate(new Date());
     if (!v) return false;
     const { title, body, data } = verseContent(v, lang);
-    const at = new Date(Date.now() + 15_000);
+    const at = new Date(Date.now() + 2_000);
     await Notifications.scheduleNotificationAsync({
       content: { title: `Test · ${title}`, body, data, sound: true },
       trigger: {
