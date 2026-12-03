@@ -348,26 +348,31 @@ export default function Home(): React.JSX.Element {
           <Spinner size="large" color={palette.gold} />
         </Box>
       ) : (
-        <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 }}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* This block doubles as the share image: ViewShot captures
-          exactly what is on screen, so a shared PNG can never be blank
-          (unlike an off-screen duplicate that might never lay out). */}
-          <ViewShot
-            ref={shotRef}
-            style={{ backgroundColor: palette.bg }}
+        <Box className="flex-1">
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16 }}
+            showsVerticalScrollIndicator={false}
           >
-            <Eyebrow>
-              {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
-            </Eyebrow>
-            <VerseCard verse={verse} />
-          </ViewShot>
+            {/* This block doubles as the share image: ViewShot captures
+            exactly what is on screen, so a shared PNG can never be blank
+            (unlike an off-screen duplicate that might never lay out). */}
+            <ViewShot
+              ref={shotRef}
+              style={{ backgroundColor: palette.bg }}
+            >
+              <Eyebrow>
+                {todayLine()} · Chapter {verse.chapter} · Verse {verse.verse}
+              </Eyebrow>
+              <VerseCard verse={verse} />
+            </ViewShot>
 
-          <VerseActions verse={verse} shotRef={shotRef} />
+            <VerseActions verse={verse} shotRef={shotRef} />
+          </ScrollView>
 
-          <HStack className="mt-3 gap-2.5">
+          {/* Sticky footer: browsing stays one tap away however long the
+          verse or translation runs, and the share ViewShot never includes it. */}
+          <HStack className="gap-2.5 px-5 pb-3 pt-2">
             <Pressable
               className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl border"
               style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
@@ -393,7 +398,7 @@ export default function Home(): React.JSX.Element {
               <Ionicons name="chevron-forward" size={20} color={palette.gold} />
             </Pressable>
           </HStack>
-        </ScrollView>
+        </Box>
       )}
     </Screen>
   );
