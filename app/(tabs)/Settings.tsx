@@ -967,8 +967,8 @@ export default function Settings(): React.JSX.Element {
           className="mb-3.5 ml-1"
           style={{ color: palette.inkFaint, fontSize: 13.5 }}
         >
-          Your verse of the day on the home screen — tap refresh on the widget
-          for a new random verse to explore.
+          Starts at your verse of the day and mirrors what you&apos;re reading —
+          tap refresh on the widget for a new random verse to explore.
         </Text>
         <Button
           onPress={pinWidget}
