@@ -602,7 +602,7 @@ export default function Settings(): React.JSX.Element {
             borderColor: "rgba(183, 186, 0, 0.18)",
           }}
         >
-          <Text style={{ fontSize: 26 }}>🔥</Text>
+          <Ionicons name="flame" size={26} color={palette.gold} />
           <VStack className="flex-1">
             <Text style={{ color: palette.ink, fontSize: 16, fontWeight: "600" }}>
               {streak > 0 ? `${streak}-day streak` : "Start your streak"}
