@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Platform, ScrollView, View } from "react-native";
-import { Picker } from "@react-native-picker/picker";
+import { Alert, Platform, ScrollView } from "react-native";
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
 import Constants, { AppOwnership } from "expo-constants";
 import { VStack } from "../../components/gluestack/vstack";
 import { HStack } from "../../components/gluestack/hstack";
@@ -177,6 +179,7 @@ export default function Settings(): React.JSX.Element {
   const [freq, setFreq] = useState("daily");
   const [hour, setHour] = useState(7);
   const [minute, setMinute] = useState(0);
+  const [showTimePicker, setShowTimePicker] = useState(false);
 
   const [updatePhase, setUpdatePhase] = useState<
     "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error"
@@ -323,6 +326,18 @@ export default function Settings(): React.JSX.Element {
     await setSetting("notif_minute", String(m));
     await resync();
   };
+
+  /** Native time dialog. Android fires "set" or "dismissed" and closes
+   * itself; either way our picker state goes back to hidden. */
+  const onTimePicked = (event: DateTimePickerEvent, selected?: Date): void => {
+    setShowTimePicker(false);
+    if (event.type === "set" && selected) {
+      void changeTime(selected.getHours(), selected.getMinutes());
+    }
+  };
+
+  const pickerTime = new Date();
+  pickerTime.setHours(hour, minute, 0, 0);
 
   const checkUpdates = async (): Promise<void> => {
     const op = beginOp();
@@ -846,92 +861,58 @@ export default function Settings(): React.JSX.Element {
 
             {freq === "daily" ? (
               <>
-                <Text
-                  className="mb-3.5 ml-1"
-                  style={{ color: palette.inkFaint, fontSize: 13.5 }}
-                >
-                  Time of day · {formatTime(hour, minute)}
-                </Text>
-                <View
-                  className="mb-3 flex-row items-center rounded-[18px] border-[1.5px] p-2"
+                <Pressable
+                  className="mb-3 flex-row items-center justify-between rounded-[18px] border-[1.5px] p-[18px]"
                   style={{
                     backgroundColor: palette.card,
                     borderColor: "rgba(183, 186, 0, 0.18)",
                   }}
+                  onPress={(): void => setShowTimePicker(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Notification time, ${formatTime(hour, minute)}. Change time`}
                 >
-                  <View className="flex-1">
+                  <HStack className="items-center gap-2.5">
+                    <Ionicons
+                      name="time-outline"
+                      size={18}
+                      color={palette.gold}
+                    />
                     <Text
-                      className="text-center"
-                      style={{ color: palette.inkFaint, fontSize: 12 }}
-                    >
-                      Hour
-                    </Text>
-                    <Picker
-                      selectedValue={hour % 12 === 0 ? 12 : hour % 12}
-                      onValueChange={(h12: number): void => {
-                        const period = hour < 12 ? "AM" : "PM";
-                        const h24 =
-                          period === "AM" ? h12 % 12 : (h12 % 12) + 12;
-                        void changeTime(h24, minute);
+                      style={{
+                        color: palette.ink,
+                        fontSize: 15.5,
+                        fontWeight: "600",
                       }}
-                      style={{ color: palette.ink }}
                     >
-                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(
-                        (h12: number) => (
-                          <Picker.Item
-                            key={h12}
-                            label={String(h12)}
-                            value={h12}
-                          />
-                        ),
-                      )}
-                    </Picker>
-                  </View>
-                  <Text style={{ color: palette.ink, fontSize: 22 }}>:</Text>
-                  <View className="flex-1">
+                      Time of day
+                    </Text>
+                  </HStack>
+                  <HStack className="items-center gap-1">
                     <Text
-                      className="text-center"
-                      style={{ color: palette.inkFaint, fontSize: 12 }}
-                    >
-                      Minute
-                    </Text>
-                    <Picker
-                      selectedValue={minute}
-                      onValueChange={(m: number): void => {
-                        void changeTime(hour, m);
+                      style={{
+                        color: palette.gold,
+                        fontSize: 15.5,
+                        fontWeight: "600",
                       }}
-                      style={{ color: palette.ink }}
                     >
-                      {Array.from({ length: 60 }, (_: unknown, m: number) => (
-                        <Picker.Item
-                          key={m}
-                          label={String(m).padStart(2, "0")}
-                          value={m}
-                        />
-                      ))}
-                    </Picker>
-                  </View>
-                  <View className="flex-1">
-                    <Text
-                      className="text-center"
-                      style={{ color: palette.inkFaint, fontSize: 12 }}
-                    >
-                      Period
+                      {formatTime(hour, minute)}
                     </Text>
-                    <Picker
-                      selectedValue={hour < 12 ? "AM" : "PM"}
-                      onValueChange={(p: string): void => {
-                        const h12 = hour % 12 === 0 ? 12 : hour % 12;
-                        const h24 = p === "AM" ? h12 % 12 : (h12 % 12) + 12;
-                        void changeTime(h24, minute);
-                      }}
-                      style={{ color: palette.ink }}
-                    >
-                      <Picker.Item label="AM" value="AM" />
-                      <Picker.Item label="PM" value="PM" />
-                    </Picker>
-                  </View>
-                </View>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={palette.inkFaint}
+                    />
+                  </HStack>
+                </Pressable>
+                {showTimePicker ? (
+                  <DateTimePicker
+                    value={pickerTime}
+                    mode="time"
+                    is24Hour={false}
+                    display={Platform.OS === "ios" ? "spinner" : "default"}
+                    onChange={onTimePicked}
+                  />
+                ) : null}
               </>
             ) : (
               <Text
