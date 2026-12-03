@@ -33,7 +33,12 @@ export default function Search(): React.JSX.Element {
   const [recent, setRecent] = useState<VerseRef[]>([]);
 
   const loadRecent = useCallback(async (): Promise<void> => {
-    setRecent(await getRecentSearches(5));
+    // Null (DB error) keeps the old list: the recents section is
+    // additive, so a failed read must not wipe it to look empty.
+    const r = await getRecentSearches(5);
+    if (r !== null) {
+      setRecent(r);
+    }
   }, [getRecentSearches]);
 
   // Refresh on every return so verses opened from here show up below.
