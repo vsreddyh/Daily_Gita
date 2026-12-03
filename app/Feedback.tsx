@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
@@ -13,34 +13,75 @@ import { fonts, palette } from "../components/theme";
 
 const SUPPORT_EMAIL = "shouryanreddyh@gmail.com";
 const SUPPORT_SUBJECT = "Daily Gita feedback";
+/** How long the Copy pill shows its confirmation before reverting. */
+const COPY_RESET_MS = 2500;
 
 export default function Feedback(): React.JSX.Element {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const copyEmail = async (): Promise<void> => {
-    await Clipboard.setStringAsync(SUPPORT_EMAIL);
+  useEffect((): (() => void) => {
+    return (): void => {
+      if (copyTimer.current !== null) {
+        clearTimeout(copyTimer.current);
+      }
+    };
+  }, []);
+
+  const flagCopied = (): void => {
     setCopied(true);
+    if (copyTimer.current !== null) {
+      clearTimeout(copyTimer.current);
+    }
+    copyTimer.current = setTimeout((): void => {
+      setCopied(false);
+    }, COPY_RESET_MS);
   };
 
-  /** Open the mail app with address + subject prefilled. Offline-safe:
-   * if no mail app can handle it, copy the address instead so the user
-   * still leaves with something usable. */
+  /** Copies the address and reports success. Never throws: a clipboard
+   * failure surfaces an alert with the address in plain text instead, so
+   * the copy path always gives the user something usable. */
+  const copyEmail = async (): Promise<boolean> => {
+    try {
+      await Clipboard.setStringAsync(SUPPORT_EMAIL);
+      flagCopied();
+      return true;
+    } catch {
+      Alert.alert(
+        "Couldn't copy the address",
+        `Please write to us at ${SUPPORT_EMAIL}.`,
+      );
+      return false;
+    }
+  };
+
+  /** Open the mail app with address + subject prefilled. No canOpenURL
+   * gate: on Android 11+ it needs a manifest queries entry (and on iOS an
+   * LSApplicationQueriesSchemes entry) to answer truthfully, so it can
+   * report false when a mail app is installed. A rejection naming a
+   * cancel is the user backing out of the chooser — not a missing mail
+   * app — so it stays silent with no copy. Any other failure falls back
+   * to copying the address (mailto compose itself needs no network; the
+   * fallback covers a missing mail app, not offline use). */
   const contactByEmail = async (): Promise<void> => {
     const url = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(SUPPORT_SUBJECT)}`;
     try {
-      if (await Linking.canOpenURL(url)) {
-        await Linking.openURL(url);
+      await Linking.openURL(url);
+      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/cancel/i.test(message)) {
         return;
       }
-    } catch {
-      // Fall through to the clipboard fallback below.
     }
-    await copyEmail();
-    Alert.alert(
-      "No mail app found",
-      "The support email address was copied — paste it into any mail app.",
-    );
+    const ok = await copyEmail();
+    if (ok) {
+      Alert.alert(
+        "Couldn't open your mail app",
+        "The support email address was copied — paste it into any mail app.",
+      );
+    }
   };
 
   return (
