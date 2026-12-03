@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, ScrollView } from "react-native";
-import DateTimePicker, {
-  type DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import Constants, { AppOwnership } from "expo-constants";
 import { VStack } from "../../components/gluestack/vstack";
 import { HStack } from "../../components/gluestack/hstack";
@@ -180,6 +178,8 @@ export default function Settings(): React.JSX.Element {
   const [hour, setHour] = useState(7);
   const [minute, setMinute] = useState(0);
   const [showTimePicker, setShowTimePicker] = useState(false);
+  // iOS inline-spinner draft: wheels update this, Done persists it.
+  const [draftTime, setDraftTime] = useState<Date | null>(null);
 
   const [updatePhase, setUpdatePhase] = useState<
     "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error"
@@ -327,13 +327,49 @@ export default function Settings(): React.JSX.Element {
     await resync();
   };
 
-  /** Native time dialog. Android fires "set" or "dismissed" and closes
-   * itself; either way our picker state goes back to hidden. */
-  const onTimePicked = (event: DateTimePickerEvent, selected?: Date): void => {
+  /** Native time dialog. Android's `display="default"` is a self-closing
+   * dialog: a set applies, a dismiss is a no-op. iOS's inline spinner
+   * stays mounted with explicit Done/Cancel so hour *and* minute can be
+   * adjusted in one session without spamming resyncs on every tick. */
+  const openTimePicker = (): void => {
+    const d = new Date();
+    d.setHours(hour, minute, 0, 0);
+    setDraftTime(d);
+    setShowTimePicker(true);
+  };
+
+  const onAndroidTimePicked = (_event: unknown, selected?: Date): void => {
     setShowTimePicker(false);
-    if (event.type === "set" && selected) {
+    setDraftTime(null);
+    if (selected) {
       void changeTime(selected.getHours(), selected.getMinutes());
     }
+  };
+
+  const onAndroidTimeDismissed = (): void => {
+    setShowTimePicker(false);
+    setDraftTime(null);
+  };
+
+  const onIosTimeDraft = (_event: unknown, selected?: Date): void => {
+    // Draft only: nothing persists (and no resync fires) until Done.
+    if (selected) {
+      setDraftTime(selected);
+    }
+  };
+
+  const confirmIosTime = (): void => {
+    const d = draftTime;
+    setShowTimePicker(false);
+    setDraftTime(null);
+    if (d) {
+      void changeTime(d.getHours(), d.getMinutes());
+    }
+  };
+
+  const cancelIosTime = (): void => {
+    setShowTimePicker(false);
+    setDraftTime(null);
   };
 
   const pickerTime = new Date();
@@ -867,7 +903,7 @@ export default function Settings(): React.JSX.Element {
                     backgroundColor: palette.card,
                     borderColor: "rgba(183, 186, 0, 0.18)",
                   }}
-                  onPress={(): void => setShowTimePicker(true)}
+                  onPress={openTimePicker}
                   accessibilityRole="button"
                   accessibilityLabel={`Notification time, ${formatTime(hour, minute)}. Change time`}
                 >
@@ -904,14 +940,69 @@ export default function Settings(): React.JSX.Element {
                     />
                   </HStack>
                 </Pressable>
-                {showTimePicker ? (
+                {showTimePicker && Platform.OS === "android" ? (
                   <DateTimePicker
                     value={pickerTime}
                     mode="time"
                     is24Hour={false}
-                    display={Platform.OS === "ios" ? "spinner" : "default"}
-                    onChange={onTimePicked}
+                    display="default"
+                    onValueChange={onAndroidTimePicked}
+                    onDismiss={onAndroidTimeDismissed}
                   />
+                ) : null}
+                {showTimePicker && Platform.OS === "ios" ? (
+                  <Card
+                    className="mb-3 rounded-[18px] border-[1.5px] p-[14px] shadow-none"
+                    style={{
+                      backgroundColor: palette.card,
+                      borderColor: "rgba(183, 186, 0, 0.18)",
+                    }}
+                  >
+                    <DateTimePicker
+                      value={draftTime ?? pickerTime}
+                      mode="time"
+                      display="spinner"
+                      themeVariant="dark"
+                      onValueChange={onIosTimeDraft}
+                    />
+                    <HStack className="mt-2 justify-end gap-2">
+                      <Pressable
+                        onPress={cancelIosTime}
+                        accessibilityRole="button"
+                        accessibilityLabel="Cancel time change"
+                        hitSlop={10}
+                        className="rounded-xl px-4 py-2.5"
+                      >
+                        <Text
+                          style={{
+                            color: palette.inkDim,
+                            fontSize: 15,
+                            fontWeight: "600",
+                          }}
+                        >
+                          Cancel
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={confirmIosTime}
+                        accessibilityRole="button"
+                        accessibilityLabel="Confirm notification time"
+                        hitSlop={10}
+                        className="rounded-xl px-4 py-2.5"
+                        style={{ backgroundColor: palette.gold }}
+                      >
+                        <Text
+                          style={{
+                            color: palette.bgDeep,
+                            fontSize: 15,
+                            fontWeight: "700",
+                          }}
+                        >
+                          Done
+                        </Text>
+                      </Pressable>
+                    </HStack>
+                  </Card>
                 ) : null}
               </>
             ) : (
