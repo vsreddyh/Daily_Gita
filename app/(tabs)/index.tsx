@@ -369,24 +369,28 @@ export default function Home(): React.JSX.Element {
 
           <HStack className="mt-3 gap-2.5">
             <Pressable
-              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
+              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl border"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
               onPress={(): void => step(-1)}
+              accessibilityRole="button"
               accessibilityLabel="Previous verse"
             >
-              <Ionicons name="chevron-back" size={20} color={palette.inkFaint} />
-              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
+              <Ionicons name="chevron-back" size={20} color={palette.gold} />
+              <Text style={{ color: palette.ink, fontSize: 14, fontWeight: "600" }}>
                 Prev
               </Text>
             </Pressable>
             <Pressable
-              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl"
+              className="h-[46px] flex-1 flex-row items-center justify-center gap-1 rounded-2xl border"
+              style={{ borderColor: "rgba(183, 186, 0, 0.4)" }}
               onPress={(): void => step(1)}
+              accessibilityRole="button"
               accessibilityLabel="Next verse"
             >
-              <Text style={{ color: palette.inkFaint, fontSize: 14, fontWeight: "600" }}>
+              <Text style={{ color: palette.ink, fontSize: 14, fontWeight: "600" }}>
                 Next
               </Text>
-              <Ionicons name="chevron-forward" size={20} color={palette.inkFaint} />
+              <Ionicons name="chevron-forward" size={20} color={palette.gold} />
             </Pressable>
           </HStack>
         </ScrollView>
