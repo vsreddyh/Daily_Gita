@@ -31,14 +31,24 @@ export default function Search(): React.JSX.Element {
   const [searching, setSearching] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<VerseRef[]>([]);
+  const [recentFailed, setRecentFailed] = useState<boolean>(false);
+  // Guards overlapping focus loads: only the latest may apply results,
+  // so a pre-clear snapshot can't resurrect rows the user just deleted.
+  const recentGenRef = useRef<number>(0);
 
   const loadRecent = useCallback(async (): Promise<void> => {
+    const gen = ++recentGenRef.current;
     // Null (DB error) keeps the old list: the recents section is
     // additive, so a failed read must not wipe it to look empty.
     const r = await getRecentSearches(5);
+    if (recentGenRef.current !== gen) {
+      return;
+    }
     if (r !== null) {
       setRecent(r);
     }
+    // A failed read with nothing kept to show is unknown, not empty.
+    setRecentFailed(r === null);
   }, [getRecentSearches]);
 
   // Refresh on every return so verses opened from here show up below.
@@ -326,6 +336,27 @@ export default function Search(): React.JSX.Element {
                 </Pressable>
               ))}
             </Box>
+          ) : recentFailed ? (
+            <HStack
+              className="mx-5 mt-3 items-center gap-2 rounded-xl border p-3"
+              style={{
+                backgroundColor: "rgba(228, 105, 94, 0.12)",
+                borderColor: "rgba(228, 105, 94, 0.4)",
+              }}
+            >
+              <Ionicons
+                name="alert-circle-outline"
+                size={16}
+                color={palette.danger}
+              />
+              <Text
+                className="flex-1"
+                style={{ color: "#F0938A", fontSize: 14 }}
+              >
+                Couldn&apos;t load recent searches. Switch tabs and come back
+                to retry.
+              </Text>
+            </HStack>
           ) : null}
         </>
       ) : null}

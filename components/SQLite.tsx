@@ -425,25 +425,28 @@ export function useDB(): {
   };
 
   /** Latest explicitly searched or jumped-to verses, newest first,
-   * deduped. Null on read error (callers keep the old list) — an empty
-   * list always means genuinely nothing searched yet. */
+   * deduped. Groups by verse so the limit counts distinct verses, not
+   * raw history rows (recordVisit only skips consecutive repeats).
+   * Null on read error (callers keep the old list) — an empty list
+   * always means genuinely nothing searched yet. */
   const getRecentSearches = async (limit: number = 5): Promise<VerseRef[] | null> => {
     try {
       await ensureHistorySchema();
       const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
-        "SELECT chapter, verse FROM history WHERE source IN ('search', 'jump') ORDER BY rowid DESC LIMIT 50;",
+        `SELECT chapter, verse, MAX(rowid) AS last_rowid
+         FROM history
+         WHERE source IN ('search', 'jump')
+         GROUP BY chapter, verse
+         ORDER BY last_rowid DESC
+         LIMIT ?;`,
+        [limit],
       );
-      const seen = new Set<string>();
       const out: VerseRef[] = [];
       for (const r of rows) {
         const chapter = Number(r.chapter);
         const verse = Number(r.verse);
         if (!Number.isInteger(chapter) || !Number.isInteger(verse)) continue;
-        const key = `${chapter}.${verse}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
         out.push({ chapter, verse });
-        if (out.length >= limit) break;
       }
       return out;
     } catch (error) {
