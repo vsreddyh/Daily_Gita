@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useSQLiteContext } from "expo-sqlite";
 
 export type Language = "en" | "hi" | "te";
@@ -206,6 +207,7 @@ export function useDB(): {
     getAdjacentVerse: (chapter: number, verse: number, dir: 1 | -1) => Promise<Verse | null>;
     getChapterOpener: (chapter: number) => Promise<Verse | null>;
     recordVisit: (chapter: number, verse: number, source?: string) => Promise<boolean>;
+    getRecentSearches: (limit?: number) => Promise<VerseRef[] | null>;
     getHistory: () => Promise<HistoryEntry[] | null>;
     clearHistory: () => Promise<boolean>;
     isSaved: (chapter: number, verse: number) => Promise<boolean | null>;
@@ -418,6 +420,37 @@ export function useDB(): {
       return getVerse(Number(n.chapter), Number(n.verse));
     } catch (error) {
       console.error("Error stepping to adjacent verse:", error);
+      return null;
+    }
+  };
+
+  /** Latest explicitly searched or jumped-to verses, newest first,
+   * deduped. Groups by verse so the limit counts distinct verses, not
+   * raw history rows (recordVisit only skips consecutive repeats).
+   * Null on read error (callers keep the old list) — an empty list
+   * always means genuinely nothing searched yet. */
+  const getRecentSearches = async (limit: number = 5): Promise<VerseRef[] | null> => {
+    try {
+      await ensureHistorySchema();
+      const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+        `SELECT chapter, verse, MAX(rowid) AS last_rowid
+         FROM history
+         WHERE source IN ('search', 'jump')
+         GROUP BY chapter, verse
+         ORDER BY last_rowid DESC
+         LIMIT ?;`,
+        [limit],
+      );
+      const out: VerseRef[] = [];
+      for (const r of rows) {
+        const chapter = Number(r.chapter);
+        const verse = Number(r.verse);
+        if (!Number.isInteger(chapter) || !Number.isInteger(verse)) continue;
+        out.push({ chapter, verse });
+      }
+      return out;
+    } catch (error) {
+      console.error("Error fetching recent searches:", error);
       return null;
     }
   };
@@ -646,23 +679,32 @@ export function useDB(): {
     }
   };
 
-  return {
-    getVerse,
-    searchVerses,
-    getVerseOfDay,
-    getVerseForDate,
-    getAdjacentVerse,
-    getChapterOpener,
-    recordVisit,
-    getHistory,
-    clearHistory,
-    isSaved,
-    addSaved,
-    removeSaved,
-    getSaved,
-    getSetting,
-    setSetting,
-    tryGetSetting,
-    trySetSetting,
-  };
+  // Stable identity: every callback below closes over `db` alone, so
+  // memoizing keeps one set of functions per database. Without this,
+  // screens re-create callbacks each render and effects keyed on them
+  // (e.g. Search's focus refresh on every keystroke) re-fire needlessly.
+  return useMemo(
+    () => ({
+      getVerse,
+      searchVerses,
+      getVerseOfDay,
+      getVerseForDate,
+      getAdjacentVerse,
+      getChapterOpener,
+      recordVisit,
+      getRecentSearches,
+      getHistory,
+      clearHistory,
+      isSaved,
+      addSaved,
+      removeSaved,
+      getSaved,
+      getSetting,
+      setSetting,
+      tryGetSetting,
+      trySetSetting,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [db],
+  );
 }
