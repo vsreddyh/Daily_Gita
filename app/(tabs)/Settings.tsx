@@ -283,10 +283,17 @@ export default function Settings(): React.JSX.Element {
       if (cancelled) return;
       setNotifOn(e === "1");
       if (f === "daily" || f === "hourly") setFreq(f);
-      const hn = Number(h);
-      if (Number.isInteger(hn) && hn >= 0 && hn < 24) setHour(hn);
-      const mn = Number(m);
-      if (Number.isInteger(mn) && mn >= 0 && mn < 60) setMinute(mn);
+      // Missing keys must keep the 7:00 AM defaults: Number(null) and
+      // Number("") are both 0, which would otherwise pass the range
+      // check and retime fresh installs to midnight.
+      if (h !== null && h !== "") {
+        const hn = Number(h);
+        if (Number.isInteger(hn) && hn >= 0 && hn < 24) setHour(hn);
+      }
+      if (m !== null && m !== "") {
+        const mn = Number(m);
+        if (Number.isInteger(mn) && mn >= 0 && mn < 60) setMinute(mn);
+      }
     })();
     return (): void => {
       cancelled = true;
