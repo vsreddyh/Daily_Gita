@@ -23,6 +23,8 @@ import { useDB, type Language } from "../../components/SQLite";
 import { readStreak } from "../../components/streak";
 import { getJourney, startJourney, type JourneyState } from "../../components/journey";
 import {
+  parseNotifHour,
+  parseNotifMinute,
   resyncNotifications,
   scheduleTestNotification,
 } from "../../components/notifications";
@@ -283,10 +285,11 @@ export default function Settings(): React.JSX.Element {
       if (cancelled) return;
       setNotifOn(e === "1");
       if (f === "daily" || f === "hourly") setFreq(f);
-      const hn = Number(h);
-      if (Number.isInteger(hn) && hn >= 0 && hn < 24) setHour(hn);
-      const mn = Number(m);
-      if (Number.isInteger(mn) && mn >= 0 && mn < 60) setMinute(mn);
+      // Missing/blank/garbage keys fall back to the 7:00 AM defaults
+      // via the shared parser — the same one the schedule reads
+      // through, so display and alarms can never diverge.
+      setHour(parseNotifHour(h));
+      setMinute(parseNotifMinute(m));
     })();
     return (): void => {
       cancelled = true;

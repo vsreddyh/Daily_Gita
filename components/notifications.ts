@@ -8,6 +8,27 @@ import {
 
 export const CHANNEL_ID = "daily-gita";
 
+/**
+ * Validated notification-time parts. Blank, missing or garbage keys fall
+ * back to the 7:00 AM default instead of `Number("") === 0` retiming the
+ * schedule to midnight (or `NaN` producing Invalid Dates and zero
+ * alarms). Single place both the schedule (`resyncNotifications`) and
+ * the Settings display read through, so the two can never diverge.
+ */
+function parseTimePart(raw: string | null, max: number, fallback: number): number {
+  if (raw === null || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n < max ? n : fallback;
+}
+
+export function parseNotifHour(raw: string | null): number {
+  return parseTimePart(raw, 24, 7);
+}
+
+export function parseNotifMinute(raw: string | null): number {
+  return parseTimePart(raw, 60, 0);
+}
+
 export interface NotifDeps {
   getSetting: (key: string) => Promise<string | null>;
   setSetting: (key: string, value: string) => Promise<void>;
@@ -83,8 +104,8 @@ export async function resyncNotifications(deps: NotifDeps): Promise<void> {
       return;
     }
 
-    const hour = Number((await deps.getSetting("notif_hour")) ?? "7");
-    const minute = Number((await deps.getSetting("notif_minute")) ?? "0");
+    const hour = parseNotifHour(await deps.getSetting("notif_hour"));
+    const minute = parseNotifMinute(await deps.getSetting("notif_minute"));
     for (let i = 0; i < 14; i++) {
       const at = new Date();
       at.setDate(at.getDate() + i);
