@@ -313,7 +313,10 @@ export default function Home(): React.JSX.Element {
               accessibilityLabel="Open today's verse"
               hitSlop={10}
             >
-              <Text style={{ color: palette.gold, fontSize: 14, fontWeight: "600" }}>
+              <Text
+                numberOfLines={1}
+                style={{ color: palette.gold, fontSize: 14, fontWeight: "600" }}
+              >
                 Today
               </Text>
             </Pressable>
