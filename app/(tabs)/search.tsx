@@ -402,11 +402,6 @@ export default function Search(): React.JSX.Element {
                   style={{ color: palette.ink, fontSize: 15.5 }}
                 >
                   Chapter {s.chapter} · Verse {s.verse}
-                  {s.preview.length > 0 ? (
-                    <Text style={{ color: palette.inkFaint, fontSize: 13 }}>
-                      {"\n"}{s.preview}
-                    </Text>
-                  ) : null}
                 </Text>
                 <Ionicons
                   name="chevron-forward"
