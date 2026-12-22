@@ -19,6 +19,12 @@ export interface SettingResult {
 export const LAST_VERSE_KEY = "last_verse";
 export const LAST_VERSE_DATE_KEY = "last_verse_date";
 
+/** One-time marker written after the first launch resolves. Clear History
+ * deletes the last-read keys above but never this marker, so a cleared
+ * history opens the verse of the day instead of looking like a fresh
+ * install (the only state that opens Chapter 1 Verse 1). */
+export const FIRST_LAUNCH_DONE_KEY = "first_launch_done";
+
 export interface Verse {
   chapter: number;
   verse: number;
@@ -551,6 +557,9 @@ export function useDB(): {
     try {
       // Forget the last-read verse too, or the next cold start would
       // reopen the verse just cleared instead of the verse of the day.
+      // FIRST_LAUNCH_DONE_KEY is deliberately kept: with last-read gone,
+      // its presence is what tells Home this is a cleared history, not a
+      // fresh install, so the next cold start shows the verse of the day.
       await ensureSettingsTable();
       await db.runAsync(
         "DELETE FROM settings WHERE key IN (?, ?);",

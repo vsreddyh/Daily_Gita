@@ -8,7 +8,7 @@ import { Spinner } from "../../components/gluestack/spinner";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import ViewShot, { type ViewShotRef } from "react-native-view-shot";
-import { LAST_VERSE_DATE_KEY, LAST_VERSE_KEY, useDB, type Verse } from "../../components/SQLite";
+import { FIRST_LAUNCH_DONE_KEY, LAST_VERSE_DATE_KEY, LAST_VERSE_KEY, useDB, type Verse } from "../../components/SQLite";
 import { resyncNotifications } from "../../components/notifications";
 import { recordStreakDay } from "../../components/streak";
 import { maybeAdvanceJourney } from "../../components/journey";
@@ -27,9 +27,9 @@ function todayLine(): string {
 }
 
 /** The only verse screen: plain cold start reopens the last-read verse
- * (verse of the day on fresh installs, or when the last read was another
- * day); params from search, history, notifications or the widget open
- * that verse instead. */
+ * (Chapter 1 Verse 1 on a fresh install, verse of the day when the last
+ * read was another day); params from search, history, notifications or
+ * the widget open that verse instead. */
 export default function Home(): React.JSX.Element {
   const params = useLocalSearchParams<{
     chapter?: string;
@@ -167,6 +167,26 @@ export default function Home(): React.JSX.Element {
     let cancelled = false;
     void (async (): Promise<void> => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
+      // Persist the one-time launch marker only once a launch has actually
+      // resolved with a verse on screen. The marker is what tells a later
+      // Clear History apart from a fresh install, so it is re-read first:
+      // a present marker needs nothing, and a failed read is unknown, never
+      // "missing" (a transient DB failure must not consume the marker and
+      // suppress the fresh-install default forever). A failed write is
+      // surfaced like the progress errors in show(), but only once.
+      let markerErrorShown = false;
+      const markLaunched = async (): Promise<void> => {
+        const marker = await tryGetSetting(FIRST_LAUNCH_DONE_KEY);
+        if (!marker.ok || marker.value !== null) return;
+        const wrote = await trySetSetting(FIRST_LAUNCH_DONE_KEY, "1");
+        if (wrote || markerErrorShown || cancelled) return;
+        markerErrorShown = true;
+        const msg =
+          "Couldn't save first-launch state. Clear History may open Chapter 1 Verse 1 again.";
+        setError((prev: string | null): string =>
+          prev ? `${prev} ${msg}` : msg,
+        );
+      };
       const showDefault = async (reassertError: boolean): Promise<void> => {
         // Never clobber an on-screen verse: after consumed params are
         // cleared the effect re-runs param-less, and that re-run must be
@@ -175,24 +195,59 @@ export default function Home(): React.JSX.Element {
           initialized.current = true;
           return;
         }
-        // Last-read is only current if read today; a new day (or a fresh
-        // install) surfaces the verse of the day instead. Automatic
-        // displays don't record history entries. Reads use the tri-state
-        // getter: a failed read falls back to VOTD without persisting,
-        // so it can never overwrite an unseen last-read.
-        const [lastRaw, lastDate, today] = await Promise.all([
+        // Last-read is only current if read today; a new day surfaces the
+        // verse of the day instead. Automatic displays don't record
+        // history entries. Reads use the tri-state getter: a failed read
+        // falls back to VOTD without persisting, so it can never overwrite
+        // an unseen last-read. The one-time first-launch marker is read
+        // alongside them: Clear History removes last-read but keeps the
+        // marker, so only a launch with all three confirmed missing is a
+        // genuine fresh install.
+        const [lastRaw, lastDate, firstLaunch, today] = await Promise.all([
           tryGetSetting(LAST_VERSE_KEY),
           tryGetSetting(LAST_VERSE_DATE_KEY),
+          tryGetSetting(FIRST_LAUNCH_DONE_KEY),
           getVerseOfDay(),
         ]);
         if (cancelled) return;
+        const todayStr = new Date().toDateString();
         const lastReadable = lastRaw.ok && lastDate.ok;
+        // A resolved launch needs every settings read that decides what to
+        // show to have succeeded; otherwise the marker is left for a later
+        // launch instead of being consumed by a transient failure.
+        const readsOk = lastReadable && firstLaunch.ok;
         const m =
           lastReadable && typeof lastRaw.value === "string"
             ? lastRaw.value.match(/^(\d+)\.(\d+)$/)
             : null;
-        if (m && m[1] && m[2] && lastDate.value === new Date().toDateString()) {
+        if (m && m[1] && m[2] && lastDate.value === todayStr) {
           if (await show(Number(m[1]), Number(m[2]), "history", false)) {
+            if (readsOk) await markLaunched();
+            initialized.current = true;
+            return;
+          }
+          if (cancelled) return;
+        }
+        // Fresh install: both last-read keys and the marker confirmed
+        // missing (a failed read is unknown, not fresh). Start at the
+        // beginning instead of the verse of the day, and persist it
+        // through the normal last-read path so the next launch reopens it
+        // rather than looking fresh again. Chapter 1 Verse 1 keeps the
+        // streak only when it happens to be today's verse; show() checks
+        // that, so the default itself never counts as opening the VOTD.
+        const freshInstall =
+          lastReadable &&
+          firstLaunch.ok &&
+          lastRaw.value === null &&
+          lastDate.value === null &&
+          firstLaunch.value === null;
+        if (freshInstall) {
+          if (await show(1, 1, "default", false, true)) {
+            // A bad link still fell back to content; keep its error.
+            if (reassertError && !cancelled) {
+              setError("Verse not found.");
+            }
+            await markLaunched();
             initialized.current = true;
             return;
           }
@@ -209,6 +264,13 @@ export default function Home(): React.JSX.Element {
         // testing a bad widget/notification number doesn't look like success.
         if (reassertError && !cancelled) {
           setError("Verse not found.");
+        }
+        // Only a resolved launch marks: a verse actually on screen with
+        // healthy reads. A failed verse load or settings read leaves the
+        // one-time marker untouched, so a transient DB failure can never
+        // suppress 1.1 on a later confirmed fresh install.
+        if (readsOk && verseRef.current !== null && !cancelled) {
+          await markLaunched();
         }
         initialized.current = true;
       };
@@ -245,6 +307,14 @@ export default function Home(): React.JSX.Element {
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
         const ok = await show(ch, vs, from);
         initialized.current = true;
+        // A valid link that actually showed a verse resolves the launch
+        // too: on a first launch, skipping the marker would make a later
+        // Clear History look like a fresh install and reopen 1.1 instead
+        // of the verse of the day. markLaunched re-reads before writing
+        // and does nothing when the marker is present or unknown.
+        if (ok && !cancelled) {
+          await markLaunched();
+        }
         if (!cancelled && verseRef.current !== null) {
           // Settled with a verse on screen (newly shown or pre-existing).
           consumeLink();
