@@ -167,6 +167,26 @@ export default function Home(): React.JSX.Element {
     let cancelled = false;
     void (async (): Promise<void> => {
       void resyncNotifications({ getSetting, setSetting, getVerseForDate });
+      // Persist the one-time launch marker only once a launch has actually
+      // resolved with a verse on screen. The marker is what tells a later
+      // Clear History apart from a fresh install, so it is re-read first:
+      // a present marker needs nothing, and a failed read is unknown, never
+      // "missing" (a transient DB failure must not consume the marker and
+      // suppress the fresh-install default forever). A failed write is
+      // surfaced like the progress errors in show(), but only once.
+      let markerErrorShown = false;
+      const markLaunched = async (): Promise<void> => {
+        const marker = await tryGetSetting(FIRST_LAUNCH_DONE_KEY);
+        if (!marker.ok || marker.value !== null) return;
+        const wrote = await trySetSetting(FIRST_LAUNCH_DONE_KEY, "1");
+        if (wrote || markerErrorShown || cancelled) return;
+        markerErrorShown = true;
+        const msg =
+          "Couldn't save first-launch state. Clear History may open Chapter 1 Verse 1 again.";
+        setError((prev: string | null): string =>
+          prev ? `${prev} ${msg}` : msg,
+        );
+      };
       const showDefault = async (reassertError: boolean): Promise<void> => {
         // Never clobber an on-screen verse: after consumed params are
         // cleared the effect re-runs param-less, and that re-run must be
@@ -192,32 +212,17 @@ export default function Home(): React.JSX.Element {
         if (cancelled) return;
         const todayStr = new Date().toDateString();
         const lastReadable = lastRaw.ok && lastDate.ok;
+        // A resolved launch needs every settings read that decides what to
+        // show to have succeeded; otherwise the marker is left for a later
+        // launch instead of being consumed by a transient failure.
+        const readsOk = lastReadable && firstLaunch.ok;
         const m =
           lastReadable && typeof lastRaw.value === "string"
             ? lastRaw.value.match(/^(\d+)\.(\d+)$/)
             : null;
-        // Persist the marker once this launch has resolved, so upgrades and
-        // later Clear History are never mistaken for a fresh install. A
-        // confirmed-present marker costs nothing; a missing one is filled
-        // in, and a failed read is unknown so the idempotent write is tried
-        // anyway. A failed write is surfaced like the progress errors in
-        // show() rather than silently dropped.
-        const markLaunched = async (): Promise<string | null> => {
-          if (firstLaunch.ok && firstLaunch.value !== null) return null;
-          const wrote = await trySetSetting(FIRST_LAUNCH_DONE_KEY, "1");
-          return wrote
-            ? null
-            : "Couldn't save first-launch state. Clear History may open Chapter 1 Verse 1 again.";
-        };
-        const surfaceMarkerError = (msg: string | null): void => {
-          if (msg === null || cancelled) return;
-          setError((prev: string | null): string =>
-            prev ? `${prev} ${msg}` : msg,
-          );
-        };
         if (m && m[1] && m[2] && lastDate.value === todayStr) {
           if (await show(Number(m[1]), Number(m[2]), "history", false)) {
-            surfaceMarkerError(await markLaunched());
+            if (readsOk) await markLaunched();
             initialized.current = true;
             return;
           }
@@ -242,7 +247,7 @@ export default function Home(): React.JSX.Element {
             if (reassertError && !cancelled) {
               setError("Verse not found.");
             }
-            surfaceMarkerError(await markLaunched());
+            await markLaunched();
             initialized.current = true;
             return;
           }
@@ -260,7 +265,13 @@ export default function Home(): React.JSX.Element {
         if (reassertError && !cancelled) {
           setError("Verse not found.");
         }
-        surfaceMarkerError(await markLaunched());
+        // Only a resolved launch marks: a verse actually on screen with
+        // healthy reads. A failed verse load or settings read leaves the
+        // one-time marker untouched, so a transient DB failure can never
+        // suppress 1.1 on a later confirmed fresh install.
+        if (readsOk && verseRef.current !== null && !cancelled) {
+          await markLaunched();
+        }
         initialized.current = true;
       };
       const ch = params.chapter ? Number(params.chapter) : NaN;
@@ -296,6 +307,14 @@ export default function Home(): React.JSX.Element {
       if (Number.isInteger(ch) && Number.isInteger(vs)) {
         const ok = await show(ch, vs, from);
         initialized.current = true;
+        // A valid link that actually showed a verse resolves the launch
+        // too: on a first launch, skipping the marker would make a later
+        // Clear History look like a fresh install and reopen 1.1 instead
+        // of the verse of the day. markLaunched re-reads before writing
+        // and does nothing when the marker is present or unknown.
+        if (ok && !cancelled) {
+          await markLaunched();
+        }
         if (!cancelled && verseRef.current !== null) {
           // Settled with a verse on screen (newly shown or pre-existing).
           consumeLink();
