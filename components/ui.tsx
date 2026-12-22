@@ -31,11 +31,15 @@ export function TopBar({
 }): React.JSX.Element {
   return (
     <HStack className="items-center gap-2.5 px-4 pb-1.5 pt-2.5">
-      <Box className="w-11 items-start">{left}</Box>
+      {/* Side slots grow equally (never below a 44dp touch target) so the
+          title stays centered while the right action keeps room for its
+          content, e.g. Home's "Today" label at large font scales. */}
+      <Box className="min-w-[44px] flex-1 items-start">{left}</Box>
       <Text
-        className="flex-1 text-center"
+        className="text-center"
         numberOfLines={1}
         style={{
+          flexShrink: 1,
           fontFamily: fonts.display,
           fontSize: 21,
           lineHeight: 30,
@@ -45,7 +49,7 @@ export function TopBar({
       >
         {title}
       </Text>
-      <Box className="w-11 items-end">{right}</Box>
+      <Box className="min-w-[44px] flex-1 items-end">{right}</Box>
     </HStack>
   );
 }
