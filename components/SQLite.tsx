@@ -38,11 +38,8 @@ export interface VerseRef {
   verse: number;
 }
 
-/** A search match: the verse plus a one-line snippet of what matched. */
-export interface SearchHit extends VerseRef {
-  /** Empty for numeric (chapter.verse) queries. */
-  preview: string;
-}
+/** A search match: just the verse reference; the list shows no snippet. */
+export type SearchHit = VerseRef;
 
 /** Collapse separators so "2 11", "2.11" and "2 . 11" all read as
  * chapter.verse. Single place both live search and submit use. */
@@ -93,85 +90,7 @@ export const SEARCH_LIMITS = {
   /** Text queries shorter/longer than this are not searched. */
   minQuery: 2,
   maxQuery: 60,
-  /** Snippet window centred on the match. */
-  snippet: 90,
-  /** Chars of context kept before the match. */
-  context: 30,
 } as const;
-
-/** 90-char window centred on `at`, with … affixes when trimmed. A negative
- * `at` (nothing matched to centre on) falls back to a plain prefix.
- */
-function centerSnippet(text: string, at: number): string {
-  if (at < 0) {
-    return text.length > SEARCH_LIMITS.snippet
-      ? `${text.slice(0, SEARCH_LIMITS.snippet - 3).trimEnd()}…`
-      : text;
-  }
-  const start = Math.max(0, at - SEARCH_LIMITS.context);
-  const end = Math.min(text.length, start + SEARCH_LIMITS.snippet);
-  const clipped = text.slice(start, end).trim();
-  return `${start > 0 ? "…" : ""}${clipped}${end < text.length ? "…" : ""}`;
-}
-
-/** Where to centre a preview: the whole query when present, else its first
- * term. Multi-word prefix hits ("karma yoga" -> "karma-yogam") never contain
- * the whole query, so the term keeps the snippet useful. -1 when none.
- */
-function previewAnchor(text: string, query: string): number {
-  const lower = text.toLowerCase();
-  const whole = lower.indexOf(query);
-  if (whole >= 0) return whole;
-  for (const term of query.split(/\s+/).filter((t: string): boolean => t !== "")) {
-    const at = lower.indexOf(term);
-    if (at >= 0) return at;
-  }
-  return -1;
-}
-
-/**
- * One-line preview centred on the query match. Word-meanings come back
- * as raw JSON, so surface the first matching "word — meaning" entry
- * (centred like any other snippet) instead of the JSON itself.
- */
-function buildPreview(matched: string, query: string): string {
-  const text = matched.replace(/\s+/g, " ").trim();
-  if (text === "") return "";
-  const q = query.toLowerCase();
-  const terms = q.split(/\s+/).filter((t: string): boolean => t !== "");
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("{")) {
-    try {
-      const obj = JSON.parse(trimmed) as unknown;
-      if (obj && typeof obj === "object") {
-        // First entry containing the whole query wins; otherwise the entry
-        // matching the most terms is closest to what was typed (prefix hits
-        // like "karma yoga" rarely contain the full query in one entry).
-        let best = "";
-        let bestHits = 0;
-        for (const [word, meaning] of Object.entries(obj)) {
-          const entry = `${word} — ${String(meaning)}`;
-          const lower = entry.toLowerCase();
-          if (lower.includes(q)) {
-            best = entry;
-            break;
-          }
-          const hits = terms.filter((t: string): boolean => lower.includes(t)).length;
-          if (hits > bestHits) {
-            best = entry;
-            bestHits = hits;
-          }
-        }
-        // Valid word-meanings JSON but no entry matches (the LIKE hit was
-        // on JSON syntax): no useful preview.
-        return best === "" ? "" : centerSnippet(best, previewAnchor(best, q));
-      }
-    } catch {
-      // Not usable JSON: fall through to plain snippet logic.
-    }
-  }
-  return centerSnippet(text, previewAnchor(text, q));
-}
 
 export interface HistoryEntry {
   id: number;
@@ -361,12 +280,11 @@ export function useDB(): {
             [Number(numeric), limit + 1],
           );
         }
-        const results = rows
+        const results: SearchHit[] = rows
           .slice(0, limit)
           .map((r: { chapter: string; verse: string }) => ({
             chapter: Number(r.chapter),
             verse: Number(r.verse),
-            preview: "",
           }));
         return { results, hasMore: rows.length > limit };
       }
@@ -408,10 +326,8 @@ export function useDB(): {
       // `words` flattens a column only when a cheap substring prefilter says
       // every term appears literally in it: a word-start hit implies each
       // term is a literal substring, so rows that cannot match skip the 27
-      // replace() calls entirely. `flags` evaluates each column's match once
-      // and the preview CASE and WHERE reuse that flag, which also keeps
-      // every parameter placeholder from being bound twice. MATERIALIZED
-      // stops SQLite from inlining the CTEs and re-expanding the work.
+      // replace() calls entirely. MATERIALIZED stops SQLite from inlining
+      // the CTE and re-expanding the work.
       const ctes: string[] = [];
       if (prefixTerms.length > 0) {
         ctes.push(`words AS MATERIALIZED (
@@ -440,25 +356,12 @@ export function useDB(): {
           .map((): string => `w${i} LIKE ? ESCAPE '\\'`)
           .join(" AND ")}))`;
       };
-      ctes.push(`flags AS MATERIALIZED (
-        SELECT verses.rowid AS rid,
-          ${cols.map((_: string, i: number): string => `${flag(i)} AS m${i}`).join(",\n          ")}
-        FROM verses${prefixTerms.length > 0 ? " LEFT JOIN words ON words.rid = verses.rowid" : ""}
-      )`);
       const matchParams = cols.flatMap((): string[] => [wholeLike, ...termLikes]);
-      const rows = await db.getAllAsync<{
-        chapter: string;
-        verse: string;
-        matched: string | null;
-      }>(
-        `WITH ${ctes.join(",\n      ")}
-       SELECT v.chapter, v.verse,
-         CASE
-           ${cols.map((c: string, i: number): string => `WHEN f.m${i} THEN v.${c}`).join("\n           ")}
-           ELSE ''
-         END AS matched
-       FROM flags f JOIN verses v ON v.rowid = f.rid
-       WHERE ${cols.map((_: string, i: number): string => `f.m${i}`).join(" OR ")}
+      const withClause = ctes.length > 0 ? `WITH ${ctes.join(",\n      ")}\n       ` : "";
+      const rows = await db.getAllAsync<{ chapter: string; verse: string }>(
+        `${withClause}SELECT v.chapter, v.verse
+       FROM verses v${prefixTerms.length > 0 ? " LEFT JOIN words ON words.rid = v.rowid" : ""}
+       WHERE ${cols.map((_: string, i: number): string => flag(i)).join(" OR ")}
        ORDER BY CAST(v.chapter AS INTEGER), CAST(v.verse AS INTEGER) LIMIT ?;`,
         [
           ...(prefixTerms.length > 0
@@ -468,10 +371,9 @@ export function useDB(): {
           limit + 1,
         ],
       );
-      const results: SearchHit[] = rows.slice(0, limit).map((r: { chapter: string; verse: string; matched: string | null }) => ({
+      const results: SearchHit[] = rows.slice(0, limit).map((r: { chapter: string; verse: string }) => ({
         chapter: Number(r.chapter),
         verse: Number(r.verse),
-        preview: buildPreview(r.matched ?? "", q),
       }));
       return { results, hasMore: rows.length > limit };
     } catch (error) {
