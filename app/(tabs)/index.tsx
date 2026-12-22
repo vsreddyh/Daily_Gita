@@ -27,9 +27,9 @@ function todayLine(): string {
 }
 
 /** The only verse screen: plain cold start reopens the last-read verse
- * (verse of the day on fresh installs, or when the last read was another
- * day); params from search, history, notifications or the widget open
- * that verse instead. */
+ * (Chapter 1 Verse 1 on a fresh install, verse of the day when the last
+ * read was another day); params from search, history, notifications or
+ * the widget open that verse instead. */
 export default function Home(): React.JSX.Element {
   const params = useLocalSearchParams<{
     chapter?: string;
@@ -175,11 +175,11 @@ export default function Home(): React.JSX.Element {
           initialized.current = true;
           return;
         }
-        // Last-read is only current if read today; a new day (or a fresh
-        // install) surfaces the verse of the day instead. Automatic
-        // displays don't record history entries. Reads use the tri-state
-        // getter: a failed read falls back to VOTD without persisting,
-        // so it can never overwrite an unseen last-read.
+        // Last-read is only current if read today; a new day surfaces the
+        // verse of the day instead. Automatic displays don't record
+        // history entries. Reads use the tri-state getter: a failed read
+        // falls back to VOTD without persisting, so it can never overwrite
+        // an unseen last-read.
         const [lastRaw, lastDate, today] = await Promise.all([
           tryGetSetting(LAST_VERSE_KEY),
           tryGetSetting(LAST_VERSE_DATE_KEY),
@@ -193,6 +193,24 @@ export default function Home(): React.JSX.Element {
             : null;
         if (m && m[1] && m[2] && lastDate.value === new Date().toDateString()) {
           if (await show(Number(m[1]), Number(m[2]), "history", false)) {
+            initialized.current = true;
+            return;
+          }
+          if (cancelled) return;
+        }
+        // Fresh install: both last-read keys confirmed missing (a failed
+        // read is unknown, not fresh). Start at the beginning instead of
+        // the verse of the day, and persist it through the normal
+        // last-read path so the next launch reopens it rather than
+        // looking fresh again.
+        const freshInstall =
+          lastReadable && lastRaw.value === null && lastDate.value === null;
+        if (freshInstall) {
+          if (await show(1, 1, "default", false, true)) {
+            // A bad link still fell back to content; keep its error.
+            if (reassertError && !cancelled) {
+              setError("Verse not found.");
+            }
             initialized.current = true;
             return;
           }
