@@ -128,12 +128,9 @@ export default function Feedback(): React.JSX.Element {
           onPress={(): void => {
             void contactByEmail();
           }}
-          onLongPress={(): void => {
-            void copyEmail();
-          }}
           accessibilityRole="button"
           accessibilityLabel={`Email us at ${SUPPORT_EMAIL}`}
-          accessibilityHint="Opens your mail app. Long-press copies the address."
+          accessibilityHint="Opens your mail app."
           className="mt-4 w-full flex-row items-center gap-3 rounded-[18px] border-[1.5px] p-[18px]"
           style={{
             backgroundColor: palette.card,
@@ -148,7 +145,7 @@ export default function Feedback(): React.JSX.Element {
               {SUPPORT_EMAIL}
             </Text>
             <Text style={{ color: palette.inkFaint, fontSize: 13 }}>
-              Tap to write · long-press to copy
+              Tap to write
             </Text>
           </VStack>
           <Ionicons
