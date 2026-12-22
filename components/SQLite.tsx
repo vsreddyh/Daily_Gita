@@ -54,6 +54,36 @@ function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c: string): string => `\\${c}`);
 }
 
+/** Characters that end a word for prefix matching. Each is flattened to a
+ * space before the LIKE, so one " term" pattern covers every boundary
+ * instead of one pattern per separator. */
+const WORD_BREAKS = [
+  "\n", "\r", "\t", "-", "–", "—", ",", ".", ";", ":", "!", "?", "(", ")",
+  "[", "]", "{", "}", '"', "'", "’", "‘", "“", "”", "|", "/", "\\",
+] as const;
+
+/** SQL string literal for a fixed separator (only quotes need doubling). */
+function sqlLiteral(s: string): string {
+  return `'${s.replace(/'/g, "''")}'`;
+}
+
+/** lower(column) with every word break flattened to a space and the text
+ * padded, so " term" finds a term at any word start, first and last
+ * included. Only word-prefix matching uses this; substring matching keeps
+ * the untouched column (punctuation inside a word still matches there). */
+function spacedWords(expr: string): string {
+  const flat = WORD_BREAKS.reduce(
+    (sql: string, brk: string): string => `replace(${sql}, ${sqlLiteral(brk)}, ' ')`,
+    expr,
+  );
+  return `' ' || ${flat} || ' '`;
+}
+
+/** Most terms the word-prefix branch will handle. Each term costs one LIKE
+ * per column, so a longer query keeps plain substring matching instead of
+ * ballooning the SQL. */
+const MAX_PREFIX_TERMS = 8;
+
 /** Shared search tuning, single place both live and submit paths use. */
 export const SEARCH_LIMITS = {
   /** Live suggestion rows per keystroke. */
@@ -69,13 +99,10 @@ export const SEARCH_LIMITS = {
   context: 30,
 } as const;
 
-/** 90-char window centred on the query match, with … affixes when trimmed.
- * Falls back to a plain prefix when the query is absent (shouldn't happen
- * for LIKE hits, but harmless if it does).
+/** 90-char window centred on `at`, with … affixes when trimmed. A negative
+ * `at` (nothing matched to centre on) falls back to a plain prefix.
  */
-function centerSnippet(text: string, q: string): string {
-  const lower = text.toLowerCase();
-  const at = lower.indexOf(q);
+function centerSnippet(text: string, at: number): string {
   if (at < 0) {
     return text.length > SEARCH_LIMITS.snippet
       ? `${text.slice(0, SEARCH_LIMITS.snippet - 3).trimEnd()}…`
@@ -87,6 +114,21 @@ function centerSnippet(text: string, q: string): string {
   return `${start > 0 ? "…" : ""}${clipped}${end < text.length ? "…" : ""}`;
 }
 
+/** Where to centre a preview: the whole query when present, else its first
+ * term. Multi-word prefix hits ("karma yoga" -> "karma-yogam") never contain
+ * the whole query, so the term keeps the snippet useful. -1 when none.
+ */
+function previewAnchor(text: string, query: string): number {
+  const lower = text.toLowerCase();
+  const whole = lower.indexOf(query);
+  if (whole >= 0) return whole;
+  for (const term of query.split(/\s+/).filter((t: string): boolean => t !== "")) {
+    const at = lower.indexOf(term);
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
 /**
  * One-line preview centred on the query match. Word-meanings come back
  * as raw JSON, so surface the first matching "word — meaning" entry
@@ -96,26 +138,39 @@ function buildPreview(matched: string, query: string): string {
   const text = matched.replace(/\s+/g, " ").trim();
   if (text === "") return "";
   const q = query.toLowerCase();
+  const terms = q.split(/\s+/).filter((t: string): boolean => t !== "");
   const trimmed = text.trimStart();
   if (trimmed.startsWith("{")) {
     try {
       const obj = JSON.parse(trimmed) as unknown;
       if (obj && typeof obj === "object") {
+        // First entry containing the whole query wins; otherwise the entry
+        // matching the most terms is closest to what was typed (prefix hits
+        // like "karma yoga" rarely contain the full query in one entry).
+        let best = "";
+        let bestHits = 0;
         for (const [word, meaning] of Object.entries(obj)) {
           const entry = `${word} — ${String(meaning)}`;
-          if (entry.toLowerCase().includes(q)) {
-            return centerSnippet(entry, q);
+          const lower = entry.toLowerCase();
+          if (lower.includes(q)) {
+            best = entry;
+            break;
+          }
+          const hits = terms.filter((t: string): boolean => lower.includes(t)).length;
+          if (hits > bestHits) {
+            best = entry;
+            bestHits = hits;
           }
         }
-        // Valid word-meanings JSON but no single entry contains the
-        // query (the LIKE hit was on JSON syntax): no useful preview.
-        return "";
+        // Valid word-meanings JSON but no entry matches (the LIKE hit was
+        // on JSON syntax): no useful preview.
+        return best === "" ? "" : centerSnippet(best, previewAnchor(best, q));
       }
     } catch {
       // Not usable JSON: fall through to plain snippet logic.
     }
   }
-  return centerSnippet(text, q);
+  return centerSnippet(text, previewAnchor(text, q));
 }
 
 export interface HistoryEntry {
@@ -316,16 +371,19 @@ export function useDB(): {
         return { results, hasMore: rows.length > limit };
       }
       // Text search: substring match across shlokas, definitions and the
-      // word-meanings dictionary. 701 rows, so LIKE is instant; no FTS
-      // index or native rebuild needed (expo.sqlite.enableFTS stays off).
-      // Case-insensitive for Latin text via lower(); Devanagari matches
-      // as-is. Minimum 2 chars (single-char queries are noise). The dict
+      // word-meanings dictionary (existing behavior), plus word-prefix
+      // matching for multi-word queries: every term must start a word, so
+      // "karma yoga" also finds "karma-yogam" (3.7) and "dharm kṣhe" finds
+      // "dharma-kṣhetre" (1.1). 701 rows, so LIKE is instant; no FTS index or
+      // native rebuild needed (expo.sqlite.enableFTS stays off).
+      // Case-insensitive for Latin text (LIKE folds ASCII case; the prefix
+      // branch lowers explicitly); Devanagari matches as-is. Minimum 2 chars
+      // (single-char queries are noise). The dict
       // is raw JSON, so pure-punctuation queries skip it — otherwise
       // '": "'-style syntax would match nearly every row for no reason.
       if (q.length < SEARCH_LIMITS.minQuery || q.length > SEARCH_LIMITS.maxQuery) {
         return { results: [], hasMore: false };
       }
-      const like = `%${escapeLike(q)}%`;
       const textCols = [
         "eng_shloka",
         "sanskrit_shloka",
@@ -337,25 +395,78 @@ export function useDB(): {
       ];
       const hasWordChar = /[A-Za-z0-9\u00C0-\uD7FF\uE000-\uFFFF]/.test(q);
       const cols = hasWordChar ? [...textCols, "eng_dict"] : textCols;
-      const match = cols.map((c: string): string => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join("\n             OR ");
-      const first = cols
-        .map((c: string): string => `WHEN lower(${c}) LIKE lower(?) ESCAPE '\\' THEN ${c}`)
-        .join("\n        ");
-      const likeParams = Array<string>(cols.length * 2).fill(like);
+      const terms = q.toLowerCase().split(/\s+/).filter((t: string): boolean => t !== "");
+      // Word-prefix matching only for multi-word queries (a single term's
+      // prefix hits are already substrings) and only up to the cap: past it
+      // the SQL would grow by one LIKE per term per column, so the query
+      // falls back to plain substring matching.
+      const prefixTerms =
+        terms.length > 1 && terms.length <= MAX_PREFIX_TERMS ? terms : [];
+      const wholeLike = `%${escapeLike(q)}%`;
+      const termLikes = prefixTerms.map((term: string): string => `% ${escapeLike(term)}%`);
+      const termSubstrings = prefixTerms.map((term: string): string => `%${escapeLike(term)}%`);
+      // `words` flattens a column only when a cheap substring prefilter says
+      // every term appears literally in it: a word-start hit implies each
+      // term is a literal substring, so rows that cannot match skip the 27
+      // replace() calls entirely. `flags` evaluates each column's match once
+      // and the preview CASE and WHERE reuse that flag, which also keeps
+      // every parameter placeholder from being bound twice. MATERIALIZED
+      // stops SQLite from inlining the CTEs and re-expanding the work.
+      const ctes: string[] = [];
+      if (prefixTerms.length > 0) {
+        ctes.push(`words AS MATERIALIZED (
+        SELECT rowid AS rid,
+          ${cols
+            .map(
+              (c: string, i: number): string =>
+                `CASE WHEN ${prefixTerms
+                  .map((): string => `${c} LIKE ? ESCAPE '\\'`)
+                  .join(" AND ")} THEN ${spacedWords(`lower(${c})`)} END AS w${i}`,
+            )
+            .join(",\n          ")}
+        FROM verses
+      )`);
+      }
+      // One column's match: the query as a substring anywhere, or every
+      // term at a word start. Either branch alone is a match: old substring
+      // hits stay, and word-prefix hits need not contain the whole phrase.
+      const flag = (i: number): string => {
+        // LIKE already folds ASCII case (lower() folds nothing else), so the
+        // substring branch matches lower(col) LIKE lower(?) without paying
+        // for lower() on every row.
+        const col = cols[i];
+        if (prefixTerms.length === 0) return `(${col} LIKE lower(?) ESCAPE '\\')`;
+        return `(${col} LIKE lower(?) ESCAPE '\\' OR (${prefixTerms
+          .map((): string => `w${i} LIKE ? ESCAPE '\\'`)
+          .join(" AND ")}))`;
+      };
+      ctes.push(`flags AS MATERIALIZED (
+        SELECT verses.rowid AS rid,
+          ${cols.map((_: string, i: number): string => `${flag(i)} AS m${i}`).join(",\n          ")}
+        FROM verses${prefixTerms.length > 0 ? " LEFT JOIN words ON words.rid = verses.rowid" : ""}
+      )`);
+      const matchParams = cols.flatMap((): string[] => [wholeLike, ...termLikes]);
       const rows = await db.getAllAsync<{
         chapter: string;
         verse: string;
         matched: string | null;
       }>(
-        `SELECT chapter, verse,
-          CASE
-        ${first}
-            ELSE ''
-          END AS matched
-         FROM verses
-         WHERE ${match}
-         ORDER BY CAST(chapter AS INTEGER), CAST(verse AS INTEGER) LIMIT ?;`,
-        [...likeParams, limit + 1],
+        `WITH ${ctes.join(",\n      ")}
+       SELECT v.chapter, v.verse,
+         CASE
+           ${cols.map((c: string, i: number): string => `WHEN f.m${i} THEN v.${c}`).join("\n           ")}
+           ELSE ''
+         END AS matched
+       FROM flags f JOIN verses v ON v.rowid = f.rid
+       WHERE ${cols.map((_: string, i: number): string => `f.m${i}`).join(" OR ")}
+       ORDER BY CAST(v.chapter AS INTEGER), CAST(v.verse AS INTEGER) LIMIT ?;`,
+        [
+          ...(prefixTerms.length > 0
+            ? cols.flatMap((): string[] => termSubstrings)
+            : []),
+          ...matchParams,
+          limit + 1,
+        ],
       );
       const results: SearchHit[] = rows.slice(0, limit).map((r: { chapter: string; verse: string; matched: string | null }) => ({
         chapter: Number(r.chapter),
