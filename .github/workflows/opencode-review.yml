@@ -1,7 +1,7 @@
 name: opencode-review
 
-# Automatic PR review ONLY by Hy4 Flash via OpenCode's GitHub
-# runner (https://opencode.ai/docs/github/ - Pull Request Example).
+# Automatic PR review ONLY by Hy4 Flash via the OpenCode CLI v2
+# (latest release, installed directly) using `opencode run` with `gh`.
 # Trigger is pull_request only: no /oc comment commands, no issue triage,
 # no schedules. Review-only: contents:read so it cannot push code; it posts
 # findings as PR comments.
@@ -38,34 +38,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # The old anomalyco/opencode/github composite action installed the
-      # latest OpenCode CLI, which is now OpenCode 2. OpenCode 2 removed the
-      # `github` subcommand, so `opencode github run` failed with
-      # "Unexpected positional argument: run". Pin the last OpenCode 1 CLI
-      # (v1.19.6) and run the command directly so the version cannot float
-      # back to 2.x. The pinned installer only installs OpenCode 1 releases.
-      - name: Install OpenCode 1 CLI (v1.19.6)
+      - name: Install opencode (latest v2)
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/opencode-install.sh" \
-            https://raw.githubusercontent.com/anomalyco/opencode/v1.19.6/install
-          bash "$RUNNER_TEMP/opencode-install.sh" --version 1.19.6 --no-modify-path
-          version=$("$HOME/.opencode/bin/opencode" --version)
-          echo "Installed OpenCode CLI: $version"
-          test "$version" = "1.19.6"
-
-      - name: Add OpenCode to PATH
-        run: echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          opencode --version
 
       - name: Run OpenCode review
-        run: opencode github run
+        run: opencode run --auto -m opencode-go/hy4-flash "$PROMPT"
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODEL: opencode-go/hy4-flash
-          USE_GITHUB_TOKEN: "true"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENCODE_PERMISSION: '{"bash":{"*":"deny","gh*":"allow","gh pr review*":"deny"}}'
           PROMPT: |
             Review this pull request for behaviour-level problems, including
             docs that would make an operator run the wrong command or believe
-            a false claim, and post them as a PR comment. Do not modify code,
-            push commits, or create branches or PRs. If there are none, say so
-            once and stop.
+            a false claim, and post them as a PR comment using gh pr comment
+            <number> --body ... (or gh api COMMENT review). Do not modify
+            code, push commits, or create branches or PRs, and do NOT
+            approve the PR. If there are none, say so once and stop.
