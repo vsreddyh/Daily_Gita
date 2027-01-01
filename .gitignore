@@ -37,3 +37,6 @@ yarn-error.*
 *.tsbuildinfo
 
 app-example
+
+# Android debug keystore (standard debug key, not a production secret)
+android/app/debug.keystore
