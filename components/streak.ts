@@ -1,7 +1,7 @@
 /**
  * Daily streak: consecutive calendar days (device local time) on which
- * the verse of the day was opened. Stored as two settings keys so no
- * schema migration is needed.
+ * the app was opened. Stored as two settings keys so existing counts
+ * carry over unchanged when upgrading.
  */
 
 import type { SettingResult } from "./SQLite";
@@ -30,8 +30,8 @@ function isIsoDay(s: string): boolean {
 }
 
 /**
- * Record opening the verse of the day. Idempotent within a day: opening
- * twice does not double-count. A missed day resets the count to 1.
+ * Record opening the app. Idempotent within a day: opening twice does not
+ * double-count. A missed day resets the count to 1.
  * Returns the current streak count, or null when the stored count is
  * unreadable (callers must not treat that as zero). Never writes on an
  * unreadable read — a transient failure must not reset a real streak.
@@ -84,8 +84,8 @@ export async function recordStreakDay(
 }
 
 /** Current streak, or 0 when it has lapsed (last open was before
- * yesterday). A streak opened yesterday is still alive — opening today's
- * verse continues it. Returns 0 for a confirmed fresh install (no stored
+ * yesterday). A streak opened yesterday is still alive — opening the app
+ * today continues it. Returns 0 for a confirmed fresh install (no stored
  * keys at all), null when the stored values are unreadable (callers must
  * keep the old display, not zero it). */
 export async function readStreak(
