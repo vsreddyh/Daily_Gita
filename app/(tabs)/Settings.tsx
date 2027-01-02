@@ -309,8 +309,15 @@ export default function Settings(): React.JSX.Element {
     await resyncNotifications({ getSetting, setSetting, getVerseForDate });
   }, [getSetting, setSetting, getVerseForDate]);
 
+  const closeTimePicker = (): void => {
+    setShowTimePicker(false);
+    setDraftTime(null);
+    setEditingIndex(null);
+  };
+
   const toggleNotif = async (value: boolean): Promise<void> => {
     notifGenRef.current += 1;
+    closeTimePicker();
     if (value) {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== Notifications.PermissionStatus.GRANTED) {
@@ -339,6 +346,7 @@ export default function Settings(): React.JSX.Element {
 
   const changeFreq = async (f: string): Promise<void> => {
     notifGenRef.current += 1;
+    closeTimePicker();
     setFreq(f);
     await setSetting("notif_freq", f);
     await resync();
@@ -360,6 +368,9 @@ export default function Settings(): React.JSX.Element {
 
   const deleteTime = (index: number): void => {
     notifGenRef.current += 1;
+    // iOS's picker is inline, so it can stay open while a row is deleted.
+    // Close it to avoid applying a stale editingIndex to the shortened list.
+    closeTimePicker();
     if (dailyTimes.length > 1) {
       const next = dailyTimes.filter(
         (_: DailyTime, i: number): boolean => i !== index,
@@ -426,9 +437,7 @@ export default function Settings(): React.JSX.Element {
   };
 
   const onAndroidTimeDismissed = (): void => {
-    setShowTimePicker(false);
-    setDraftTime(null);
-    setEditingIndex(null);
+    closeTimePicker();
   };
 
   const onIosTimeDraft = (_event: unknown, selected?: Date): void => {
@@ -450,9 +459,7 @@ export default function Settings(): React.JSX.Element {
   };
 
   const cancelIosTime = (): void => {
-    setShowTimePicker(false);
-    setDraftTime(null);
-    setEditingIndex(null);
+    closeTimePicker();
   };
 
   const pickerTime = draftTime ?? new Date();

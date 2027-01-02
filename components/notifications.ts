@@ -77,7 +77,10 @@ function parseTimesList(raw: string | null): DailyTime[] | null {
     if (typeof item !== "string") return null;
     const match = /^(\d{1,2}):(\d{2})$/.exec(item.trim());
     if (!match) return null;
-    times.push({ hour: Number(match[1]), minute: Number(match[2]) });
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour > 23 || minute > 59) return null;
+    times.push({ hour, minute });
   }
   return normalizeTimes(times);
 }
