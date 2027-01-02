@@ -22,11 +22,13 @@ import { useLanguage } from "../../components/LanguageContext";
 import { useDB, type Language } from "../../components/SQLite";
 import { readStreak } from "../../components/streak";
 import { getJourney, startJourney, type JourneyState } from "../../components/journey";
+import type { DailyTime } from "../../components/notifications";
 import {
-  parseNotifHour,
-  parseNotifMinute,
+  MAX_DAILY_TIMES,
+  readDailyTimes,
   resyncNotifications,
   scheduleTestNotification,
+  writeDailyTimes,
 } from "../../components/notifications";
 import {
   beginDownload,
@@ -177,11 +179,16 @@ export default function Settings(): React.JSX.Element {
 
   const [notifOn, setNotifOn] = useState(false);
   const [freq, setFreq] = useState("daily");
-  const [hour, setHour] = useState(7);
-  const [minute, setMinute] = useState(0);
+  const [dailyTimes, setDailyTimes] = useState<DailyTime[]>([]);
+  const [notifLoaded, setNotifLoaded] = useState(false);
+  // Bumped by every notification mutation: a slow mount read must never
+  // overwrite state (or reseed defaults) after the user has acted.
+  const notifGenRef = useRef(0);
   const [showTimePicker, setShowTimePicker] = useState(false);
   // iOS inline-spinner draft: wheels update this, Done persists it.
   const [draftTime, setDraftTime] = useState<Date | null>(null);
+  // Picker target: null means "add new time"; a number is the index being edited.
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
 
   const [updatePhase, setUpdatePhase] = useState<
     "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error"
@@ -272,24 +279,26 @@ export default function Settings(): React.JSX.Element {
     KNOWN_STORES.includes(installerSource);
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
-  // can't overwrite state after unmount.
+  // can't overwrite state after unmount or after an early user mutation.
   useEffect(() => {
     let cancelled = false;
+    const gen = notifGenRef.current;
     void (async (): Promise<void> => {
-      const [e, f, h, m] = await Promise.all([
-        getSetting("notif_enabled"),
-        getSetting("notif_freq"),
-        getSetting("notif_hour"),
-        getSetting("notif_minute"),
-      ]);
-      if (cancelled) return;
-      setNotifOn(e === "1");
-      if (f === "daily" || f === "hourly") setFreq(f);
-      // Missing/blank/garbage keys fall back to the 7:00 AM defaults
-      // via the shared parser — the same one the schedule reads
-      // through, so display and alarms can never diverge.
-      setHour(parseNotifHour(h));
-      setMinute(parseNotifMinute(m));
+      try {
+        const [e, f, times] = await Promise.all([
+          getSetting("notif_enabled"),
+          getSetting("notif_freq"),
+          readDailyTimes(getSetting),
+        ]);
+        if (cancelled || notifGenRef.current !== gen) return;
+        setNotifOn(e === "1");
+        if (f === "daily" || f === "hourly") setFreq(f);
+        setDailyTimes(times);
+      } catch (error) {
+        console.error("Error loading notification settings:", error);
+      } finally {
+        if (!cancelled) setNotifLoaded(true);
+      }
     })();
     return (): void => {
       cancelled = true;
@@ -300,7 +309,15 @@ export default function Settings(): React.JSX.Element {
     await resyncNotifications({ getSetting, setSetting, getVerseForDate });
   }, [getSetting, setSetting, getVerseForDate]);
 
+  const closeTimePicker = (): void => {
+    setShowTimePicker(false);
+    setDraftTime(null);
+    setEditingIndex(null);
+  };
+
   const toggleNotif = async (value: boolean): Promise<void> => {
+    notifGenRef.current += 1;
+    closeTimePicker();
     if (value) {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== Notifications.PermissionStatus.GRANTED) {
@@ -310,6 +327,17 @@ export default function Settings(): React.JSX.Element {
         );
         return;
       }
+      // Read the latest stored times after the permission prompt (state
+      // captured before the await may be stale); seed the 7:00 AM default
+      // only when nothing is stored so UI and schedule agree.
+      const stored = await readDailyTimes(getSetting);
+      if (stored.length === 0) {
+        setDailyTimes(
+          await writeDailyTimes(setSetting, [{ hour: 7, minute: 0 }]),
+        );
+      } else {
+        setDailyTimes(stored);
+      }
     }
     setNotifOn(value);
     await setSetting("notif_enabled", value ? "1" : "0");
@@ -317,27 +345,84 @@ export default function Settings(): React.JSX.Element {
   };
 
   const changeFreq = async (f: string): Promise<void> => {
+    notifGenRef.current += 1;
+    closeTimePicker();
     setFreq(f);
     await setSetting("notif_freq", f);
     await resync();
   };
 
-  const changeTime = async (h: number, m: number): Promise<void> => {
-    setHour(h);
-    setMinute(m);
-    await setSetting("notif_hour", String(h));
-    await setSetting("notif_minute", String(m));
+  const commitTime = async (h: number, m: number): Promise<void> => {
+    notifGenRef.current += 1;
+    const idx = editingIndex;
+    setEditingIndex(null);
+    const next: DailyTime[] =
+      idx === null
+        ? [...dailyTimes, { hour: h, minute: m }]
+        : dailyTimes.map((t: DailyTime, i: number): DailyTime =>
+            i === idx ? { hour: h, minute: m } : t,
+          );
+    await writeDailyTimes(setSetting, next).then(setDailyTimes);
     await resync();
+  };
+
+  const deleteTime = (index: number): void => {
+    notifGenRef.current += 1;
+    // iOS's picker is inline, so it can stay open while a row is deleted.
+    // Close it to avoid applying a stale editingIndex to the shortened list.
+    closeTimePicker();
+    if (dailyTimes.length > 1) {
+      const next = dailyTimes.filter(
+        (_: DailyTime, i: number): boolean => i !== index,
+      );
+      void (async (): Promise<void> => {
+        await writeDailyTimes(setSetting, next).then(setDailyTimes);
+        await resync();
+      })();
+      return;
+    }
+    // Last remaining time: confirm before turning off reminders.
+    Alert.alert(
+      "Delete last notification time?",
+      "Deleting the last time turns off Verse reminders.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete & turn off",
+          style: "destructive",
+          onPress: (): void => {
+            void (async (): Promise<void> => {
+              await writeDailyTimes(setSetting, []);
+              setDailyTimes([]);
+              setNotifOn(false);
+              await setSetting("notif_enabled", "0");
+              await resync();
+            })();
+          },
+        },
+      ],
+    );
   };
 
   /** Native time dialog. Android's `display="default"` is a self-closing
    * dialog: a set applies, a dismiss is a no-op. iOS's inline spinner
    * stays mounted with explicit Done/Cancel so hour *and* minute can be
    * adjusted in one session without spamming resyncs on every tick. */
-  const openTimePicker = (): void => {
+  const openTimePickerEdit = (index: number): void => {
+    const t = dailyTimes[index];
+    if (!t) return;
     const d = new Date();
-    d.setHours(hour, minute, 0, 0);
+    d.setHours(t.hour, t.minute, 0, 0);
     setDraftTime(d);
+    setEditingIndex(index);
+    setShowTimePicker(true);
+  };
+
+  const openTimePickerAdd = (): void => {
+    const d = new Date();
+    d.setHours(7, 0, 0, 0);
+    setDraftTime(d);
+    setEditingIndex(null);
     setShowTimePicker(true);
   };
 
@@ -345,13 +430,14 @@ export default function Settings(): React.JSX.Element {
     setShowTimePicker(false);
     setDraftTime(null);
     if (selected) {
-      void changeTime(selected.getHours(), selected.getMinutes());
+      void commitTime(selected.getHours(), selected.getMinutes());
+    } else {
+      setEditingIndex(null);
     }
   };
 
   const onAndroidTimeDismissed = (): void => {
-    setShowTimePicker(false);
-    setDraftTime(null);
+    closeTimePicker();
   };
 
   const onIosTimeDraft = (_event: unknown, selected?: Date): void => {
@@ -366,17 +452,18 @@ export default function Settings(): React.JSX.Element {
     setShowTimePicker(false);
     setDraftTime(null);
     if (d) {
-      void changeTime(d.getHours(), d.getMinutes());
+      void commitTime(d.getHours(), d.getMinutes());
+    } else {
+      setEditingIndex(null);
     }
   };
 
   const cancelIosTime = (): void => {
-    setShowTimePicker(false);
-    setDraftTime(null);
+    closeTimePicker();
   };
 
-  const pickerTime = new Date();
-  pickerTime.setHours(hour, minute, 0, 0);
+  const pickerTime = draftTime ?? new Date();
+  const canAddTime = dailyTimes.length < MAX_DAILY_TIMES;
 
   const checkUpdates = async (): Promise<void> => {
     const op = beginOp();
@@ -859,6 +946,7 @@ export default function Settings(): React.JSX.Element {
           <Switch
             value={notifOn}
             onValueChange={toggleNotif}
+            disabled={!notifLoaded}
             trackColor={{ false: "#3A4A63", true: palette.gold }}
             thumbColor={palette.white}
           />
@@ -874,8 +962,10 @@ export default function Settings(): React.JSX.Element {
                 <Pressable
                   key={o.value}
                   onPress={() => changeFreq(o.value)}
+                  disabled={!notifLoaded}
                   className="rounded-full border-[1.5px] px-[18px] py-2.5"
                   style={{
+                    opacity: notifLoaded ? 1 : 0.4,
                     borderColor:
                       freq === o.value
                         ? palette.gold
@@ -900,49 +990,92 @@ export default function Settings(): React.JSX.Element {
 
             {freq === "daily" ? (
               <>
+                {dailyTimes.map((t: DailyTime, idx: number): React.JSX.Element => (
+                  <Card
+                    key={`${t.hour}:${t.minute}`}
+                    className="mb-3 flex-row items-center justify-between rounded-[18px] border-[1.5px] p-[18px] shadow-none"
+                    style={{
+                      backgroundColor: palette.card,
+                      borderColor: "rgba(183, 186, 0, 0.18)",
+                    }}
+                  >
+                    <HStack className="flex-1 items-center gap-2.5">
+                      <Pressable
+                        onPress={(): void => openTimePickerEdit(idx)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Notification time, ${formatTime(t.hour, t.minute)}. Change time`}
+                        disabled={!notifLoaded}
+                        style={{ flex: 1, opacity: notifLoaded ? 1 : 0.4 }}
+                      >
+                        <HStack className="items-center gap-2.5">
+                          <Ionicons
+                            name="time-outline"
+                            size={18}
+                            color={palette.gold}
+                          />
+                          <Text
+                            style={{
+                              color: palette.ink,
+                              fontSize: 15.5,
+                              fontWeight: "600",
+                            }}
+                          >
+                            {formatTime(t.hour, t.minute)}
+                          </Text>
+                        </HStack>
+                      </Pressable>
+                      <Pressable
+                        onPress={(): void => deleteTime(idx)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete notification at ${formatTime(t.hour, t.minute)}`}
+                        disabled={!notifLoaded}
+                        hitSlop={10}
+                        style={{ opacity: notifLoaded ? 1 : 0.4 }}
+                      >
+                        <Ionicons
+                          name="trash-outline"
+                          size={20}
+                          color={palette.danger}
+                        />
+                      </Pressable>
+                    </HStack>
+                  </Card>
+                ))}
                 <Pressable
-                  className="mb-3 flex-row items-center justify-between rounded-[18px] border-[1.5px] p-[18px]"
+                  className="mb-3 flex-row items-center justify-center gap-2 rounded-[18px] border-[1.5px] p-[18px]"
                   style={{
                     backgroundColor: palette.card,
-                    borderColor: "rgba(183, 186, 0, 0.18)",
+                    borderColor: "rgba(183, 186, 0, 0.35)",
+                    opacity: notifLoaded && canAddTime ? 1 : 0.4,
                   }}
-                  onPress={openTimePicker}
+                  onPress={openTimePickerAdd}
                   accessibilityRole="button"
-                  accessibilityLabel={`Notification time, ${formatTime(hour, minute)}. Change time`}
+                  accessibilityLabel="Add notification time"
+                  disabled={!notifLoaded || !canAddTime}
                 >
-                  <HStack className="items-center gap-2.5">
-                    <Ionicons
-                      name="time-outline"
-                      size={18}
-                      color={palette.gold}
-                    />
-                    <Text
-                      style={{
-                        color: palette.ink,
-                        fontSize: 15.5,
-                        fontWeight: "600",
-                      }}
-                    >
-                      Time of day
-                    </Text>
-                  </HStack>
-                  <HStack className="items-center gap-1">
-                    <Text
-                      style={{
-                        color: palette.gold,
-                        fontSize: 15.5,
-                        fontWeight: "600",
-                      }}
-                    >
-                      {formatTime(hour, minute)}
-                    </Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={16}
-                      color={palette.inkFaint}
-                    />
-                  </HStack>
+                  <Ionicons
+                    name="add-circle-outline"
+                    size={20}
+                    color={palette.gold}
+                  />
+                  <Text
+                    style={{
+                      color: palette.gold,
+                      fontSize: 15.5,
+                      fontWeight: "600",
+                    }}
+                  >
+                    Add time
+                  </Text>
                 </Pressable>
+                {!canAddTime ? (
+                  <Text
+                    className="mb-3 ml-1"
+                    style={{ color: palette.inkFaint, fontSize: 13.5 }}
+                  >
+                    Up to {MAX_DAILY_TIMES} times a day. Delete one to add another.
+                  </Text>
+                ) : null}
                 {showTimePicker && Platform.OS === "android" ? (
                   <DateTimePicker
                     value={pickerTime}
