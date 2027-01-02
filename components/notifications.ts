@@ -7,6 +7,11 @@ import {
 } from "./SQLite";
 
 export const CHANNEL_ID = "daily-gita";
+export const NOTIF_TIMES_KEY = "notif_times";
+
+export type DailyTime = { hour: number; minute: number };
+
+const DEFAULT_TIME: DailyTime = { hour: 7, minute: 0 };
 
 /**
  * Validated notification-time parts. Blank, missing or garbage keys fall
@@ -27,6 +32,81 @@ export function parseNotifHour(raw: string | null): number {
 
 export function parseNotifMinute(raw: string | null): number {
   return parseTimePart(raw, 60, 0);
+}
+
+function timeKey(t: DailyTime): string {
+  return `${String(t.hour).padStart(2, "0")}:${String(t.minute).padStart(2, "0")}`;
+}
+
+function normalizeTimes(times: DailyTime[]): DailyTime[] {
+  const seen = new Set<string>();
+  const out: DailyTime[] = [];
+  for (const t of times) {
+    if (!Number.isInteger(t.hour) || t.hour < 0 || t.hour >= 24) continue;
+    if (!Number.isInteger(t.minute) || t.minute < 0 || t.minute >= 60) continue;
+    const key = timeKey(t);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ hour: t.hour, minute: t.minute });
+  }
+  out.sort(
+    (a: DailyTime, b: DailyTime): number =>
+      a.hour * 60 + a.minute - (b.hour * 60 + b.minute),
+  );
+  return out;
+}
+
+/** Parses the persisted JSON array of 24h "HH:MM" strings.
+ * Returns null when the key is missing or corrupted, so callers can
+ * fall back to the legacy single-time keys. */
+function parseTimesList(raw: string | null): DailyTime[] | null {
+  if (raw === null || raw.trim() === "") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const times: DailyTime[] = [];
+  for (const item of parsed) {
+    if (typeof item !== "string") return null;
+    const match = /^(\d{1,2}):(\d{2})$/.exec(item.trim());
+    if (!match) return null;
+    times.push({ hour: Number(match[1]), minute: Number(match[2]) });
+  }
+  return normalizeTimes(times);
+}
+
+/** Reads all daily times, migrating the legacy notif_hour/notif_minute
+ * pair on first run so an existing schedule stays intact as entry one. */
+export async function readDailyTimes(
+  getSetting: (key: string) => Promise<string | null>,
+): Promise<DailyTime[]> {
+  const stored = parseTimesList(await getSetting(NOTIF_TIMES_KEY));
+  if (stored !== null) return stored;
+  const [h, m] = await Promise.all([
+    getSetting("notif_hour"),
+    getSetting("notif_minute"),
+  ]);
+  return [{ hour: parseNotifHour(h), minute: parseNotifMinute(m) }];
+}
+
+/** Persists the daily times list and keeps the legacy keys pointed at
+ * the earliest time for compatibility with older readers. */
+export async function writeDailyTimes(
+  setSetting: (key: string, value: string) => Promise<void>,
+  times: DailyTime[],
+): Promise<DailyTime[]> {
+  const normalized = normalizeTimes(times);
+  await setSetting(
+    NOTIF_TIMES_KEY,
+    JSON.stringify(normalized.map(timeKey)),
+  );
+  const first = normalized[0] ?? DEFAULT_TIME;
+  await setSetting("notif_hour", String(first.hour));
+  await setSetting("notif_minute", String(first.minute));
+  return normalized;
 }
 
 export interface NotifDeps {
@@ -67,10 +147,12 @@ function langOf(value: string | null): Language {
 
 /**
  * Rebuilds the whole notification schedule from the stored preferences.
- * Daily = one dated notification per day for the next 14 days (each with
- * that day's verse). Hourly = one dated alarm per hour for the next 48h
- * (each with its calendar day's verse, so it rotates daily). Safe to call
- * on every launch: old schedules are cancelled first.
+ * Daily = one dated notification per configured time per day for the next
+ * 14 days (shortened when needed to stay under the platform pending cap),
+ * each with that day's verse. Hourly = one dated alarm per hour for the
+ * next 48h (each with its calendar day's verse, so it rotates daily).
+ * Safe to call on every launch or preference change: old schedules are
+ * cancelled first, so deleted slots stop firing.
  */
 export async function resyncNotifications(deps: NotifDeps): Promise<void> {
   try {
@@ -104,24 +186,28 @@ export async function resyncNotifications(deps: NotifDeps): Promise<void> {
       return;
     }
 
-    const hour = parseNotifHour(await deps.getSetting("notif_hour"));
-    const minute = parseNotifMinute(await deps.getSetting("notif_minute"));
-    for (let i = 0; i < 14; i++) {
-      const at = new Date();
-      at.setDate(at.getDate() + i);
-      at.setHours(hour, minute, 0, 0);
-      if (at.getTime() <= Date.now() + 60_000) continue;
-      const v = await deps.getVerseForDate(at);
-      if (!v) continue;
-      const { title, body, data } = verseContent(v, lang);
-      await Notifications.scheduleNotificationAsync({
-        content: { title, body, data, sound: true },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: at,
-          channelId: CHANNEL_ID,
-        },
-      });
+    const times = await readDailyTimes(deps.getSetting);
+    if (times.length === 0) return;
+    // Keep total pending alarms under the platform cap of 64.
+    const days = Math.max(1, Math.min(14, Math.floor(60 / times.length)));
+    for (let i = 0; i < days; i++) {
+      for (const { hour, minute } of times) {
+        const at = new Date();
+        at.setDate(at.getDate() + i);
+        at.setHours(hour, minute, 0, 0);
+        if (at.getTime() <= Date.now() + 60_000) continue;
+        const v = await deps.getVerseForDate(at);
+        if (!v) continue;
+        const { title, body, data } = verseContent(v, lang);
+        await Notifications.scheduleNotificationAsync({
+          content: { title, body, data, sound: true },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: at,
+            channelId: CHANNEL_ID,
+          },
+        });
+      }
     }
   } catch (error) {
     console.error("Error resyncing notifications:", error);
