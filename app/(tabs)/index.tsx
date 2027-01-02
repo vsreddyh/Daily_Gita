@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScrollView } from "react-native";
+import { AppState, ScrollView, type AppStateStatus } from "react-native";
 import { Box } from "../../components/gluestack/box";
 import { HStack } from "../../components/gluestack/hstack";
 import { Text } from "../../components/gluestack/text";
@@ -95,7 +95,7 @@ export default function Home(): React.JSX.Element {
       }
       // Skip persisting when the stored last-read couldn't be read: a
       // VOTD fallback must never overwrite a verse it never saw. A
-      // failed write is surfaced like the streak/journey paths below.
+      // failed write is surfaced like the journey path below.
       if (persistLast) {
         const wroteVerse = await trySetSetting(LAST_VERSE_KEY, key);
         const wroteDate = await trySetSetting(LAST_VERSE_DATE_KEY, new Date().toDateString());
@@ -103,22 +103,11 @@ export default function Home(): React.JSX.Element {
           progressErrors.push("Couldn't remember this verse. Reopen it to try again.");
         }
       }
-      // Opening the verse of the day keeps the streak alive. A null
-      // result means the count couldn't be verified or written — say so
-      // instead of letting the day silently lapse. An unknown VOTD
-      // (failed verse-list read while the verse itself displayed) errors
-      // too: the streak may not count and there is no other signal.
+      // Resolve today's verse for the Today affordance. Streak recording
+      // happens on app open/foreground, independent of the verse shown.
       const today = await getVerseOfDay();
       if (today) {
         setTodayKey(`${today.chapter}.${today.verse}`);
-        if (`${today.chapter}.${today.verse}` === key) {
-          const recorded = await recordStreakDay(tryGetSetting, trySetSetting);
-          if (recorded === null) {
-            progressErrors.push("Couldn't record today's streak. Reopen this verse to try again.");
-          }
-        }
-      } else {
-        progressErrors.push("Couldn't verify today's verse, so your streak may not count. Reopen this verse to try again.");
       }
       // Journey days are counted only once the chapter opener is actually
       // on screen — a failed display must not consume the day, so retrying
@@ -138,6 +127,43 @@ export default function Home(): React.JSX.Element {
     },
     [getVerse, getVerseOfDay, recordVisit, tryGetSetting, trySetSetting],
   );
+
+  // The streak counts app opens, not verse-of-the-day views: record on
+  // mount and whenever the app returns to the foreground. recordStreakDay
+  // is idempotent within a day, so repeats are harmless and a failed
+  // write is retried on the next activation.
+  const recordOpenStreak = useCallback(async (): Promise<void> => {
+    const msg = "Couldn't record today's streak. Reopen the app to try again.";
+    const recorded = await recordStreakDay(tryGetSetting, trySetSetting);
+    if (recorded !== null) {
+      setError((prev: string | null): string | null =>
+        prev ? prev.replace(msg, "").trim() || null : null,
+      );
+      return;
+    }
+    setError((prev: string | null): string =>
+      prev && prev.includes(msg) ? prev : prev ? `${prev} ${msg}` : msg,
+    );
+  }, [tryGetSetting, trySetSetting]);
+
+  useEffect((): (() => void) => {
+    let cancelled = false;
+    // Defer to a microtask so any error UI update is never synchronous
+    // with the effect body.
+    void Promise.resolve().then((): void => {
+      if (!cancelled) void recordOpenStreak();
+    });
+    const sub = AppState.addEventListener(
+      "change",
+      (state: AppStateStatus): void => {
+        if (state === "active") void recordOpenStreak();
+      },
+    );
+    return (): void => {
+      cancelled = true;
+      sub.remove();
+    };
+  }, [recordOpenStreak]);
 
   useFocusEffect(
     useCallback((): (() => void) => {
@@ -232,9 +258,8 @@ export default function Home(): React.JSX.Element {
         // missing (a failed read is unknown, not fresh). Start at the
         // beginning instead of the verse of the day, and persist it
         // through the normal last-read path so the next launch reopens it
-        // rather than looking fresh again. Chapter 1 Verse 1 keeps the
-        // streak only when it happens to be today's verse; show() checks
-        // that, so the default itself never counts as opening the VOTD.
+        // rather than looking fresh again. The streak is recorded on app
+        // open regardless of which verse is shown.
         const freshInstall =
           lastReadable &&
           firstLaunch.ok &&

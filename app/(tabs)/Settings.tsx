@@ -750,8 +750,8 @@ export default function Settings(): React.JSX.Element {
             </Text>
             <Text style={{ color: palette.inkDim, fontSize: 13.5, lineHeight: 20 }}>
               {streak > 0
-                ? "Open the verse of the day to keep it going."
-                : "Open the verse of the day to start yours."}
+                ? "Open the app to keep it going."
+                : "Open the app to start yours."}
             </Text>
           </VStack>
         </Card>
