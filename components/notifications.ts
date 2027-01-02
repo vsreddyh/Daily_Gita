@@ -8,10 +8,14 @@ import {
 
 export const CHANNEL_ID = "daily-gita";
 export const NOTIF_TIMES_KEY = "notif_times";
+export const MAX_DAILY_TIMES = 12;
 
 export type DailyTime = { hour: number; minute: number };
 
 const DEFAULT_TIME: DailyTime = { hour: 7, minute: 0 };
+// Below the platform pending-notification cap of 64 to leave room for
+// one-off alarms such as the test notification.
+const MAX_PENDING_ALARMS = 60;
 
 /**
  * Validated notification-time parts. Blank, missing or garbage keys fall
@@ -53,7 +57,7 @@ function normalizeTimes(times: DailyTime[]): DailyTime[] {
     (a: DailyTime, b: DailyTime): number =>
       a.hour * 60 + a.minute - (b.hour * 60 + b.minute),
   );
-  return out;
+  return out.slice(0, MAX_DAILY_TIMES);
 }
 
 /** Parses the persisted JSON array of 24h "HH:MM" strings.
@@ -188,10 +192,12 @@ export async function resyncNotifications(deps: NotifDeps): Promise<void> {
 
     const times = await readDailyTimes(deps.getSetting);
     if (times.length === 0) return;
-    // Keep total pending alarms under the platform cap of 64.
-    const days = Math.max(1, Math.min(14, Math.floor(60 / times.length)));
+    // Keep total pending alarms under the platform cap of 64 regardless
+    // of how many times are configured.
+    const planned = times.slice(0, MAX_PENDING_ALARMS);
+    const days = Math.max(1, Math.min(14, Math.floor(MAX_PENDING_ALARMS / planned.length)));
     for (let i = 0; i < days; i++) {
-      for (const { hour, minute } of times) {
+      for (const { hour, minute } of planned) {
         const at = new Date();
         at.setDate(at.getDate() + i);
         at.setHours(hour, minute, 0, 0);

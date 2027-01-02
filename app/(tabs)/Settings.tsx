@@ -24,6 +24,7 @@ import { readStreak } from "../../components/streak";
 import { getJourney, startJourney, type JourneyState } from "../../components/journey";
 import type { DailyTime } from "../../components/notifications";
 import {
+  MAX_DAILY_TIMES,
   readDailyTimes,
   resyncNotifications,
   scheduleTestNotification,
@@ -436,6 +437,7 @@ export default function Settings(): React.JSX.Element {
   };
 
   const pickerTime = draftTime ?? new Date();
+  const canAddTime = dailyTimes.length < MAX_DAILY_TIMES;
 
   const checkUpdates = async (): Promise<void> => {
     const op = beginOp();
@@ -1012,10 +1014,12 @@ export default function Settings(): React.JSX.Element {
                   style={{
                     backgroundColor: palette.card,
                     borderColor: "rgba(183, 186, 0, 0.35)",
+                    opacity: canAddTime ? 1 : 0.4,
                   }}
                   onPress={openTimePickerAdd}
                   accessibilityRole="button"
                   accessibilityLabel="Add notification time"
+                  disabled={!canAddTime}
                 >
                   <Ionicons
                     name="add-circle-outline"
@@ -1032,6 +1036,14 @@ export default function Settings(): React.JSX.Element {
                     Add time
                   </Text>
                 </Pressable>
+                {!canAddTime ? (
+                  <Text
+                    className="mb-3 ml-1"
+                    style={{ color: palette.inkFaint, fontSize: 13.5 }}
+                  >
+                    Up to {MAX_DAILY_TIMES} times a day. Delete one to add another.
+                  </Text>
+                ) : null}
                 {showTimePicker && Platform.OS === "android" ? (
                   <DateTimePicker
                     value={pickerTime}
