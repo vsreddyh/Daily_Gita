@@ -180,6 +180,10 @@ export default function Settings(): React.JSX.Element {
   const [notifOn, setNotifOn] = useState(false);
   const [freq, setFreq] = useState("daily");
   const [dailyTimes, setDailyTimes] = useState<DailyTime[]>([]);
+  const [notifLoaded, setNotifLoaded] = useState(false);
+  // Bumped by every notification mutation: a slow mount read must never
+  // overwrite state (or reseed defaults) after the user has acted.
+  const notifGenRef = useRef(0);
   const [showTimePicker, setShowTimePicker] = useState(false);
   // iOS inline-spinner draft: wheels update this, Done persists it.
   const [draftTime, setDraftTime] = useState<Date | null>(null);
@@ -275,19 +279,26 @@ export default function Settings(): React.JSX.Element {
     KNOWN_STORES.includes(installerSource);
 
   // One-shot load of persisted toggles on mount; guarded so a slow read
-  // can't overwrite state after unmount.
+  // can't overwrite state after unmount or after an early user mutation.
   useEffect(() => {
     let cancelled = false;
+    const gen = notifGenRef.current;
     void (async (): Promise<void> => {
-      const [e, f, times] = await Promise.all([
-        getSetting("notif_enabled"),
-        getSetting("notif_freq"),
-        readDailyTimes(getSetting),
-      ]);
-      if (cancelled) return;
-      setNotifOn(e === "1");
-      if (f === "daily" || f === "hourly") setFreq(f);
-      setDailyTimes(times);
+      try {
+        const [e, f, times] = await Promise.all([
+          getSetting("notif_enabled"),
+          getSetting("notif_freq"),
+          readDailyTimes(getSetting),
+        ]);
+        if (cancelled || notifGenRef.current !== gen) return;
+        setNotifOn(e === "1");
+        if (f === "daily" || f === "hourly") setFreq(f);
+        setDailyTimes(times);
+      } catch (error) {
+        console.error("Error loading notification settings:", error);
+      } finally {
+        if (!cancelled) setNotifLoaded(true);
+      }
     })();
     return (): void => {
       cancelled = true;
@@ -299,6 +310,7 @@ export default function Settings(): React.JSX.Element {
   }, [getSetting, setSetting, getVerseForDate]);
 
   const toggleNotif = async (value: boolean): Promise<void> => {
+    notifGenRef.current += 1;
     if (value) {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== Notifications.PermissionStatus.GRANTED) {
@@ -308,12 +320,16 @@ export default function Settings(): React.JSX.Element {
         );
         return;
       }
-      // Re-enabling with no stored times seeds the default 7:00 AM so
-      // the UI and schedule agree.
-      if (dailyTimes.length === 0) {
+      // Read the latest stored times after the permission prompt (state
+      // captured before the await may be stale); seed the 7:00 AM default
+      // only when nothing is stored so UI and schedule agree.
+      const stored = await readDailyTimes(getSetting);
+      if (stored.length === 0) {
         setDailyTimes(
           await writeDailyTimes(setSetting, [{ hour: 7, minute: 0 }]),
         );
+      } else {
+        setDailyTimes(stored);
       }
     }
     setNotifOn(value);
@@ -322,12 +338,14 @@ export default function Settings(): React.JSX.Element {
   };
 
   const changeFreq = async (f: string): Promise<void> => {
+    notifGenRef.current += 1;
     setFreq(f);
     await setSetting("notif_freq", f);
     await resync();
   };
 
   const commitTime = async (h: number, m: number): Promise<void> => {
+    notifGenRef.current += 1;
     const idx = editingIndex;
     setEditingIndex(null);
     const next: DailyTime[] =
@@ -341,6 +359,7 @@ export default function Settings(): React.JSX.Element {
   };
 
   const deleteTime = (index: number): void => {
+    notifGenRef.current += 1;
     if (dailyTimes.length > 1) {
       const next = dailyTimes.filter(
         (_: DailyTime, i: number): boolean => i !== index,
@@ -920,6 +939,7 @@ export default function Settings(): React.JSX.Element {
           <Switch
             value={notifOn}
             onValueChange={toggleNotif}
+            disabled={!notifLoaded}
             trackColor={{ false: "#3A4A63", true: palette.gold }}
             thumbColor={palette.white}
           />
@@ -935,8 +955,10 @@ export default function Settings(): React.JSX.Element {
                 <Pressable
                   key={o.value}
                   onPress={() => changeFreq(o.value)}
+                  disabled={!notifLoaded}
                   className="rounded-full border-[1.5px] px-[18px] py-2.5"
                   style={{
+                    opacity: notifLoaded ? 1 : 0.4,
                     borderColor:
                       freq === o.value
                         ? palette.gold
@@ -975,7 +997,8 @@ export default function Settings(): React.JSX.Element {
                         onPress={(): void => openTimePickerEdit(idx)}
                         accessibilityRole="button"
                         accessibilityLabel={`Notification time, ${formatTime(t.hour, t.minute)}. Change time`}
-                        style={{ flex: 1 }}
+                        disabled={!notifLoaded}
+                        style={{ flex: 1, opacity: notifLoaded ? 1 : 0.4 }}
                       >
                         <HStack className="items-center gap-2.5">
                           <Ionicons
@@ -998,7 +1021,9 @@ export default function Settings(): React.JSX.Element {
                         onPress={(): void => deleteTime(idx)}
                         accessibilityRole="button"
                         accessibilityLabel={`Delete notification at ${formatTime(t.hour, t.minute)}`}
+                        disabled={!notifLoaded}
                         hitSlop={10}
+                        style={{ opacity: notifLoaded ? 1 : 0.4 }}
                       >
                         <Ionicons
                           name="trash-outline"
@@ -1014,12 +1039,12 @@ export default function Settings(): React.JSX.Element {
                   style={{
                     backgroundColor: palette.card,
                     borderColor: "rgba(183, 186, 0, 0.35)",
-                    opacity: canAddTime ? 1 : 0.4,
+                    opacity: notifLoaded && canAddTime ? 1 : 0.4,
                   }}
                   onPress={openTimePickerAdd}
                   accessibilityRole="button"
                   accessibilityLabel="Add notification time"
-                  disabled={!canAddTime}
+                  disabled={!notifLoaded || !canAddTime}
                 >
                   <Ionicons
                     name="add-circle-outline"
